@@ -64,6 +64,41 @@ def cargar_datos(carpeta: str | Path, avisos: list[str]) -> Datos:
     return d
 
 
+def guardar_datos(d: Datos, carpeta: str | Path) -> None:
+    """Escribe los 6 CSV en `carpeta` (la crea si no existe). Lanza OSError si no puede escribir."""
+    c = Path(carpeta)
+    c.mkdir(parents=True, exist_ok=True)
+
+    def b(v: bool) -> str:
+        return "1" if v else "0"
+
+    def n(v: float) -> str:
+        return f"{v:.10g}"
+
+    def escribir(archivo: str, cabecera: str, filas: list[list[str]]) -> None:
+        with (c / archivo).open("w", encoding="utf-8", newline="\n") as f:
+            f.write("# Archivo generado por PERA\n" + cabecera + "\n")
+            for fila in filas:
+                f.write(",".join(fila) + "\n")
+
+    escribir("ciudades.csv", "id,nombre,departamento,lat,lon,activo",
+             [[x.id, x.nombre, x.departamento, n(x.lat), n(x.lon), b(x.activo)] for x in d.ciudades])
+    escribir("rutas.csv", "origen,destino,km,minutos,peajes,costo_peajes_cop,activo",
+             [[x.origen, x.destino, n(x.km), str(x.minutos), str(x.peajes), str(x.costo_peajes), b(x.activo)]
+              for x in d.rutas])
+    escribir("gasolineras.csv", "marca,corriente_cop_gal,extra_cop_gal,acpm_cop_gal,activo",
+             [[x.marca, str(x.corriente), str(x.extra), str(x.acpm), b(x.activo)] for x in d.gasolineras])
+    escribir("categorias.csv", "categoria,descripcion,categoria_peaje,factor_peaje,activo",
+             [[x.nombre, x.descripcion, x.categoria_peaje, n(x.factor_peaje), b(x.activo)] for x in d.categorias])
+    escribir("vehiculos.csv", "placa,marca,modelo,anio,categoria,km_por_galon,combustible,activo",
+             [[x.placa, x.marca, x.modelo, str(x.anio), x.categoria, n(x.km_por_galon), x.combustible, b(x.activo)]
+              for x in d.vehiculos])
+    escribir("conductores.csv",
+             "id,nombre,documento,telefono,placa,ciudad_actual,tramo_origen,tramo_destino,avance_pct,estado,activo",
+             [[x.id, x.nombre, x.documento, x.telefono, x.placa, x.ciudad_actual, x.tramo_origen,
+               x.tramo_destino, n(x.avance_pct), x.estado, b(x.activo)] for x in d.conductores])
+
+
 def validar_referencias(d: Datos, avisos: list[str]) -> None:
     ciudades = {x.id for x in d.ciudades}
     categorias = {x.nombre for x in d.categorias}

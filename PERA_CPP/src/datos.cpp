@@ -1,7 +1,11 @@
 #include "datos.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 
 #include "csv.hpp"
@@ -69,6 +73,55 @@ Datos cargarDatos(const std::string& carpeta, std::vector<std::string>& avisos) 
 
     validarReferencias(d, avisos);
     return d;
+}
+
+void guardarDatos(const Datos& d, const std::string& carpeta) {
+    std::filesystem::create_directories(carpeta);
+    auto escribir = [&](const std::string& archivo, const std::string& cabecera, auto&& filas) {
+        std::ofstream out(carpeta + "/" + archivo, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("No se pudo escribir " + carpeta + "/" + archivo);
+        out << "# Archivo generado por PERA\n" << cabecera << '\n';
+        for (const auto& linea : filas) out << linea << '\n';
+        if (!out) throw std::runtime_error("Error al escribir " + archivo);
+    };
+    auto n = [](double v) { std::ostringstream os; os << std::setprecision(10) << v; return os.str(); };
+    auto b = [](bool v) { return std::string(v ? "1" : "0"); };
+    auto s = [](long v) { return std::to_string(v); };
+
+    std::vector<std::string> f;
+    for (const auto& c : d.ciudades)
+        f.push_back(c.id + "," + c.nombre + "," + c.departamento + "," + n(c.lat) + "," + n(c.lon) + "," + b(c.activo));
+    escribir("ciudades.csv", "id,nombre,departamento,lat,lon,activo", f);
+
+    f.clear();
+    for (const auto& r : d.rutas)
+        f.push_back(r.origen + "," + r.destino + "," + n(r.km) + "," + s(r.minutos) + "," + s(r.peajes) + "," +
+                    s(r.costoPeajes) + "," + b(r.activo));
+    escribir("rutas.csv", "origen,destino,km,minutos,peajes,costo_peajes_cop,activo", f);
+
+    f.clear();
+    for (const auto& g : d.gasolineras)
+        f.push_back(g.marca + "," + s(g.corriente) + "," + s(g.extra) + "," + s(g.acpm) + "," + b(g.activo));
+    escribir("gasolineras.csv", "marca,corriente_cop_gal,extra_cop_gal,acpm_cop_gal,activo", f);
+
+    f.clear();
+    for (const auto& c : d.categorias)
+        f.push_back(c.nombre + "," + c.descripcion + "," + c.categoriaPeaje + "," + n(c.factorPeaje) + "," + b(c.activo));
+    escribir("categorias.csv", "categoria,descripcion,categoria_peaje,factor_peaje,activo", f);
+
+    f.clear();
+    for (const auto& v : d.vehiculos)
+        f.push_back(v.placa + "," + v.marca + "," + v.modelo + "," + s(v.anio) + "," + v.categoria + "," +
+                    n(v.kmPorGalon) + "," + v.combustible + "," + b(v.activo));
+    escribir("vehiculos.csv", "placa,marca,modelo,anio,categoria,km_por_galon,combustible,activo", f);
+
+    f.clear();
+    for (const auto& c : d.conductores)
+        f.push_back(c.id + "," + c.nombre + "," + c.documento + "," + c.telefono + "," + c.placa + "," +
+                    c.ciudadActual + "," + c.tramoOrigen + "," + c.tramoDestino + "," + n(c.avancePct) + "," +
+                    c.estado + "," + b(c.activo));
+    escribir("conductores.csv",
+             "id,nombre,documento,telefono,placa,ciudad_actual,tramo_origen,tramo_destino,avance_pct,estado,activo", f);
 }
 
 void validarReferencias(const Datos& d, std::vector<std::string>& avisos) {
