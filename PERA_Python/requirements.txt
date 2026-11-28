@@ -1,8 +1,4 @@
-# Dashboard (Loop 3.2). Instalar en un entorno virtual:
-#   python -m venv .venv
-#   .venv\Scripts\pip install -r requirements.txt
-# Los módulos de consola (main.py) y las pruebas del CRUD no necesitan estas librerías.
-streamlit
+streamlit>=1.67
 plotly
 folium
 pandas
