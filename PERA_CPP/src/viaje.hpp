@@ -21,6 +21,10 @@ private:
     std::optional<std::string> marca_;
 };
 
+// La favorita se guarda en `carpeta`/favorita.txt para recordarla al abrir el programa.
+void guardarFavorita(const GasolineraFavorita& fav, const std::string& carpeta);  // lanza runtime_error
+void cargarFavorita(const Datos& d, GasolineraFavorita& fav, const std::string& carpeta);  // sin archivo: no hace nada
+
 const Vehiculo* buscarVehiculo(const Datos& d, const std::string& placa);  // solo activos
 const Ruta* buscarRuta(const Datos& d, const std::string& a, const std::string& b);
 double factorPeaje(const Datos& d, const Vehiculo& v);  // 1.0 si la categoría no existe

@@ -9,6 +9,7 @@
 #include "formato.hpp"
 #include "listados.hpp"
 #include "optimizador.hpp"
+#include "reportes.hpp"
 #include "seguimiento.hpp"
 #include "tabla.hpp"
 #include "ui_crud.hpp"
@@ -50,7 +51,7 @@ std::string cadena(const Datos& d, const Camino& c) {
     return s;
 }
 
-void elegirGasolinera(const Datos& d, GasolineraFavorita& fav) {
+void elegirGasolinera(const Datos& d, GasolineraFavorita& fav, const std::string& carpeta) {
     if (std::none_of(d.gasolineras.begin(), d.gasolineras.end(), [](const Gasolinera& g) { return g.activo; })) {
         std::cout << "No hay gasolineras activas.\n";
         return;
@@ -60,8 +61,13 @@ void elegirGasolinera(const Datos& d, GasolineraFavorita& fav) {
     std::string buscada;
     for (const auto& g : d.gasolineras)
         if (mayus(g.marca) == m) buscada = g.marca;
-    if (!fav.elegir(d, buscada)) std::cout << "Marca no válida.\n";
-    else std::cout << "Gasolinera favorita: " << fav.marca() << ". Todo el combustible se calcula con su precio.\n";
+    if (!fav.elegir(d, buscada)) { std::cout << "Marca no válida.\n"; return; }
+    std::cout << "Gasolinera favorita: " << fav.marca() << ". Todo el combustible se calcula con su precio.\n";
+    try {
+        guardarFavorita(fav, carpeta);
+    } catch (const std::exception& e) {
+        std::cout << "No se pudo recordar la favorita: " << e.what() << '\n';
+    }
 }
 
 void calcularRuta(const Datos& d, const GasolineraFavorita& fav) {
@@ -179,15 +185,16 @@ bool guardar(const Datos& d, const std::string& carpeta) {
 
 void menu(Datos& d, const std::string& carpeta) {
     GasolineraFavorita fav;
+    cargarFavorita(d, fav, carpeta);
     bool modificado = false;
     while (true) {
-        std::cout << "\n--- Menú PERA ---\n"
-                  << "1) Elegir gasolinera favorita" << (fav.hay() ? " [" + fav.marca() + "]" : " [sin elegir]") << "\n"
-                  << "2) Calcular ruta (corta / rápida / económica)\n"
-                  << "3) Ver los 3 grafos\n"
-                  << "4) Ver datos\n"
+        std::cout << "\n=== PERA - Menú principal ===\n"
+                  << "1) Gasolinera favorita" << (fav.hay() ? " [" + fav.marca() + "]" : " [sin elegir]") << "\n"
+                  << "2) Calcular ruta y recomendaciones\n"
+                  << "3) Conductores: ubicación, ETA y simulación\n"
+                  << "4) Estadísticas y reportes\n"
                   << "5) Gestionar datos (agregar, editar, desactivar, eliminar)\n"
-                  << "6) Conductores: ubicación, ETA y simulación\n"
+                  << "6) Ver datos y grafos\n"
                   << "7) Guardar cambios" << (modificado ? " [hay cambios sin guardar]" : "") << "\n"
                   << "0) Salir\n";
         const std::string op = leer("Opción: ");
@@ -195,12 +202,12 @@ void menu(Datos& d, const std::string& carpeta) {
             if (modificado && mayus(leer("Hay cambios sin guardar. ¿Guardarlos? (s/n): ")) == "S") guardar(d, carpeta);
             return;
         }
-        if (op == "1") elegirGasolinera(d, fav);
+        if (op == "1") elegirGasolinera(d, fav, carpeta);
         else if (op == "2") calcularRuta(d, fav);
-        else if (op == "3") mostrarGrafos(d);
-        else if (op == "4") listarTodo(d);
+        else if (op == "3") menuConductores(d, modificado);
+        else if (op == "4") menuEstadisticas(d);
         else if (op == "5") menuCrud(d, modificado);
-        else if (op == "6") menuConductores(d, modificado);
+        else if (op == "6") { listarTodo(d); mostrarGrafos(d); }
         else if (op == "7") { if (guardar(d, carpeta)) modificado = false; }
         else std::cout << "Opción no válida.\n";
     }

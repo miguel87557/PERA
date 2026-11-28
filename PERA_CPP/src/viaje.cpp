@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 bool GasolineraFavorita::elegir(const Datos& d, const std::string& marca) {
@@ -21,6 +23,23 @@ long GasolineraFavorita::precioGalon(const Datos& d, const Vehiculo& v) const {
         return p;
     }
     throw std::runtime_error("La gasolinera favorita '" + *marca_ + "' ya no está activa");
+}
+
+void guardarFavorita(const GasolineraFavorita& fav, const std::string& carpeta) {
+    if (!fav.hay()) return;
+    std::filesystem::create_directories(carpeta);
+    std::ofstream out(carpeta + "/favorita.txt", std::ios::trunc);
+    if (!out) throw std::runtime_error("No se pudo escribir " + carpeta + "/favorita.txt");
+    out << fav.marca() << '\n';
+}
+
+void cargarFavorita(const Datos& d, GasolineraFavorita& fav, const std::string& carpeta) {
+    std::ifstream in(carpeta + "/favorita.txt");
+    std::string marca;
+    if (in && std::getline(in, marca)) {
+        while (!marca.empty() && (marca.back() == '\r' || marca.back() == ' ')) marca.pop_back();
+        fav.elegir(d, marca);  // si la marca ya no existe, queda sin elegir
+    }
 }
 
 const Vehiculo* buscarVehiculo(const Datos& d, const std::string& placa) {
