@@ -7,15 +7,17 @@ Uso:  python main.py            (pregunta A o B)
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from pera import listados, tabla
+from pera import listados, seguimiento, tabla
 from pera.datos import cargar_datos, datos_vacios, guardar_datos
-from pera.grafo import dijkstra, grafo_distancia, grafo_peajes, grafo_tiempo
+from pera.grafo import grafo_distancia, grafo_peajes, grafo_tiempo
 from pera.listados import horas, pesos
 from pera.modelos import Datos
+from pera.optimizador import analizar
 from pera.ui_crud import leer, menu_crud
-from pera.viaje import GasolineraFavorita, buscar_vehiculo, evaluar, grafo_economico
+from pera.viaje import GasolineraFavorita, buscar_vehiculo
 
 CARPETA_DATA = Path(__file__).resolve().parent / "data"
 
@@ -63,25 +65,100 @@ def calcular_ruta(d: Datos, fav: GasolineraFavorita) -> None:
         print("Vehículo no encontrado o desactivado.")
         return
     try:
-        criterios = [("Más corta", grafo_distancia(d)), ("Más rápida", grafo_tiempo(d)),
-                     ("Más económica", grafo_economico(d, v, fav))]
-        filas, rutas = [], []
-        for titulo, g in criterios:
-            c = dijkstra(g, o, t)
-            if not c.existe:
-                print(f"No hay ruta entre {o} y {t} (o una ciudad no existe).")
-                return
-            r = evaluar(d, c, v, fav)
-            filas.append([titulo, f"{r.km:.0f}", horas(r.minutos), str(r.peajes),
-                          pesos(r.costo_peajes), pesos(r.costo_combustible), pesos(r.total)])
-            rutas.append(f"{titulo}: " + " -> ".join(nombre_ciudad(d, n) for n in c.nodos))
+        a = analizar(d, o, t, v, fav)
+        opciones = [a.corta, a.rapida, a.economica]
+        filas = [[op.criterio, f"{op.resumen.km:.0f}", horas(op.resumen.minutos), str(op.resumen.peajes),
+                  pesos(op.resumen.costo_peajes), pesos(op.resumen.costo_combustible), pesos(op.resumen.total)]
+                 for op in opciones]
         print(f"\nVehículo {v.placa} ({v.categoria}, {v.combustible}) | Gasolinera favorita: "
               f"{fav.marca} a {pesos(fav.precio_galon(d, v))}/gal")
         tabla.imprimir(f"Comparación {nombre_ciudad(d, o)} -> {nombre_ciudad(d, t)}",
                        ["Criterio", "Km", "Tiempo", "Peajes", "Costo peajes", "Combustible", "Total COP"], filas)
-        print("\n".join(rutas))
+        for op in opciones:
+            print(f"{op.criterio}: " + " -> ".join(nombre_ciudad(d, n) for n in op.camino.nodos))
+        print("\nRecomendaciones:")
+        for s in a.alertas:
+            print(f"  * {s}")
     except ValueError as e:
         print(f"No se pudo calcular: {e}")
+
+
+def ubicaciones(d: Datos, ahora: datetime) -> None:
+    filas = []
+    for c in d.conductores:
+        if not c.activo:
+            continue
+        p = seguimiento.posicion(d, c)
+        filas.append([c.id, c.nombre, c.placa, c.estado, p.texto if p.ok else "sin ubicación",
+                      f"{p.lat:.4f}, {p.lon:.4f}" if p.ok else "-"])
+    tabla.imprimir(f"Ubicación de conductores a las {seguimiento.formato_hora(ahora)}",
+                   ["Id", "Conductor", "Placa", "Estado", "Dónde está", "Lat, Lon"], filas)
+
+
+def eta_conductor(d: Datos, ahora: datetime) -> None:
+    id_ = leer("Id del conductor: ").upper()
+    c = next((x for x in d.conductores if x.activo and x.id == id_), None)
+    if c is None:
+        print("Conductor no encontrado o desactivado.")
+        return
+    destino = leer("Ciudad de destino (id): ").upper()
+    e = seguimiento.calcular_eta(d, c, destino, ahora)
+    if not e.ok:
+        print(f"No se pudo calcular: {e.error}")
+        return
+    donde = seguimiento.posicion(d, c).texto
+    print(f"\n{c.nombre}{' está ' if donde.startswith('en ') else ' va por el tramo '}{donde}.\n"
+          f"Llega a {nombre_ciudad(d, destino)} el {seguimiento.formato_hora(e.llegada)} (en {horas(e.minutos)}, "
+          f"{e.km:.0f} km por la ruta más rápida).\n"
+          f"Pasa por: {' -> '.join(nombre_ciudad(d, n) for n in e.ruta)}")
+
+
+def mas_cercano(d: Datos, ahora: datetime) -> None:
+    origen = leer("Ciudad donde se necesita un conductor (id): ").upper()
+    lista = seguimiento.mas_cercanos(d, origen, ahora)
+    if not lista:
+        print("No hay conductores disponibles que lleguen a esa ciudad.")
+        return
+    tabla.imprimir(f"Conductores más cercanos a {nombre_ciudad(d, origen)} (sin los que están en descanso)",
+                   ["Id", "Conductor", "Placa", "Dónde está", "ETA", "Km", "Llega"],
+                   [[x.conductor.id, x.conductor.nombre, x.conductor.placa, seguimiento.posicion(d, x.conductor).texto,
+                     horas(x.eta.minutos), f"{x.eta.km:.0f}", seguimiento.formato_hora(x.eta.llegada)] for x in lista])
+    print(f"Recomendado: {lista[0].conductor.nombre} ({horas(lista[0].eta.minutos)}).")
+
+
+def menu_conductores(d: Datos) -> bool:
+    """Devuelve True si la simulación cambió datos."""
+    cambio = False
+    while True:
+        print("\n--- Conductores en ruta ---\n1) Dónde está cada conductor\n2) ETA de un conductor a un destino\n"
+              "3) Conductor más cercano a una ciudad\n4) Avanzar el tiempo (simulación)\n0) Volver")
+        op = leer("Opción: ")
+        ahora = datetime.now()
+        if op in ("", "0"):
+            return cambio
+        if op == "1":
+            ubicaciones(d, ahora)
+        elif op == "2":
+            eta_conductor(d, ahora)
+        elif op == "3":
+            mas_cercano(d, ahora)
+        elif op == "4":
+            try:
+                minutos = float(leer("Minutos que pasan (1 a 1440): "))
+            except ValueError:
+                minutos = 0
+            if not 1 <= minutos <= 1440:
+                print("Escribe un número de minutos entre 1 y 1440.")
+                continue
+            eventos = seguimiento.avanzar(d, int(minutos))
+            cambio = True
+            for e in eventos:
+                print(f"  {e}")
+            if not eventos:
+                print("  Nadie llegó a su destino todavía.")
+            ubicaciones(d, ahora + timedelta(minutes=int(minutos)))
+        else:
+            print("Opción no válida.")
 
 
 def mostrar_grafos(d: Datos) -> None:
@@ -112,7 +189,8 @@ def menu(d: Datos, carpeta: Path) -> None:
               "3) Ver los 3 grafos\n"
               "4) Ver datos\n"
               "5) Gestionar datos (agregar, editar, desactivar, eliminar)\n"
-              f"6) Guardar cambios{pendiente}\n"
+              "6) Conductores: ubicación, ETA y simulación\n"
+              f"7) Guardar cambios{pendiente}\n"
               "0) Salir")
         op = leer("Opción: ")
         if op in ("", "0"):
@@ -130,6 +208,8 @@ def menu(d: Datos, carpeta: Path) -> None:
         elif op == "5":
             modificado = menu_crud(d) or modificado
         elif op == "6":
+            modificado = menu_conductores(d) or modificado
+        elif op == "7":
             if guardar(d, carpeta):
                 modificado = False
         else:

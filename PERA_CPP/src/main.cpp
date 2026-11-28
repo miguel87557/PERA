@@ -8,6 +8,8 @@
 #include "entrada.hpp"
 #include "formato.hpp"
 #include "listados.hpp"
+#include "optimizador.hpp"
+#include "seguimiento.hpp"
 #include "tabla.hpp"
 #include "ui_crud.hpp"
 #include "viaje.hpp"
@@ -72,26 +74,88 @@ void calcularRuta(const Datos& d, const GasolineraFavorita& fav) {
     if (!v) { std::cout << "Vehículo no encontrado o desactivado.\n"; return; }
 
     try {
-        const Grafo gd = grafoDistancia(d), gt = grafoTiempo(d), ge = grafoEconomico(d, *v, fav);
-        const struct { const char* titulo; const Grafo* g; } criterios[] = {
-            {"Más corta", &gd}, {"Más rápida", &gt}, {"Más económica", &ge}};
+        const Analisis a = analizar(d, o, t, *v, fav);
         std::vector<std::vector<std::string>> filas;
-        std::vector<std::string> detalleRutas;
-        for (const auto& cr : criterios) {
-            const Camino c = dijkstra(*cr.g, o, t);
-            if (!c.existe) { std::cout << "No hay ruta entre " << o << " y " << t << " (o una ciudad no existe).\n"; return; }
-            const Resumen r = evaluar(d, c, *v, fav);
-            filas.push_back({cr.titulo, fmt::num(r.km), fmt::horas(r.minutos), std::to_string(r.peajes),
+        for (const Opcion* op : {&a.corta, &a.rapida, &a.economica}) {
+            const Resumen& r = op->resumen;
+            filas.push_back({op->criterio, fmt::num(r.km), fmt::horas(r.minutos), std::to_string(r.peajes),
                              fmt::pesos(r.costoPeajes), fmt::pesos(r.costoCombustible), fmt::pesos(r.total())});
-            detalleRutas.push_back(std::string(cr.titulo) + ": " + cadena(d, c));
         }
         std::cout << "\nVehículo " << v->placa << " (" << v->categoria << ", " << v->combustible
                   << ") | Gasolinera favorita: " << fav.marca() << " a " << fmt::pesos(fav.precioGalon(d, *v)) << "/gal\n";
         tabla::imprimir("Comparación " + nombreCiudad(d, o) + " -> " + nombreCiudad(d, t),
                         {"Criterio", "Km", "Tiempo", "Peajes", "Costo peajes", "Combustible", "Total COP"}, filas);
-        for (const auto& s : detalleRutas) std::cout << s << '\n';
+        for (const Opcion* op : {&a.corta, &a.rapida, &a.economica})
+            std::cout << op->criterio << ": " << cadena(d, op->camino) << '\n';
+        std::cout << "\nRecomendaciones:\n";
+        for (const auto& s : a.alertas) std::cout << "  * " << s << '\n';
     } catch (const std::exception& e) {
         std::cout << "No se pudo calcular: " << e.what() << '\n';
+    }
+}
+
+void ubicaciones(const Datos& d, std::time_t ahora) {
+    std::vector<std::vector<std::string>> f;
+    for (const auto& c : d.conductores) {
+        if (!c.activo) continue;
+        const Posicion p = posicion(d, c);
+        f.push_back({c.id, c.nombre, c.placa, c.estado, p.ok ? p.texto : "sin ubicación",
+                     p.ok ? fmt::num(p.lat, 4) + ", " + fmt::num(p.lon, 4) : "-"});
+    }
+    tabla::imprimir("Ubicación de conductores a las " + formatoHora(ahora),
+                    {"Id", "Conductor", "Placa", "Estado", "Dónde está", "Lat, Lon"}, f);
+}
+
+void etaConductor(const Datos& d, std::time_t ahora) {
+    const std::string id = mayus(leer("Id del conductor: "));
+    const Conductor* c = nullptr;
+    for (const auto& x : d.conductores) if (x.activo && x.id == id) c = &x;
+    if (!c) { std::cout << "Conductor no encontrado o desactivado.\n"; return; }
+    const std::string destino = mayus(leer("Ciudad de destino (id): "));
+    const Eta e = calcularEta(d, *c, destino, ahora);
+    if (!e.ok) { std::cout << "No se pudo calcular: " << e.error << '\n'; return; }
+    const std::string donde = posicion(d, *c).texto;
+    std::cout << "\n" << c->nombre << (donde.rfind("en ", 0) == 0 ? " está " : " va por el tramo ") << donde << ".\n"
+              << "Llega a " << nombreCiudad(d, destino) << " el " << formatoHora(e.llegada) << " (en "
+              << fmt::horas(e.minutos) << ", " << fmt::num(e.km) << " km por la ruta más rápida).\n"
+              << "Pasa por: " << cadena(d, Camino{true, e.ruta, 0}) << '\n';
+}
+
+void masCercano(const Datos& d, std::time_t ahora) {
+    const std::string origen = mayus(leer("Ciudad donde se necesita un conductor (id): "));
+    const auto lista = masCercanos(d, origen, ahora);
+    if (lista.empty()) { std::cout << "No hay conductores disponibles que lleguen a esa ciudad.\n"; return; }
+    std::vector<std::vector<std::string>> f;
+    for (const auto& c : lista)
+        f.push_back({c.conductor->id, c.conductor->nombre, c.conductor->placa, posicion(d, *c.conductor).texto,
+                     fmt::horas(c.eta.minutos), fmt::num(c.eta.km), formatoHora(c.eta.llegada)});
+    tabla::imprimir("Conductores más cercanos a " + nombreCiudad(d, origen) + " (sin los que están en descanso)",
+                    {"Id", "Conductor", "Placa", "Dónde está", "ETA", "Km", "Llega"}, f);
+    std::cout << "Recomendado: " << lista.front().conductor->nombre << " (" << fmt::horas(lista.front().eta.minutos) << ").\n";
+}
+
+void menuConductores(Datos& d, bool& modificado) {
+    while (true) {
+        std::cout << "\n--- Conductores en ruta ---\n1) Dónde está cada conductor\n2) ETA de un conductor a un destino\n"
+                     "3) Conductor más cercano a una ciudad\n4) Avanzar el tiempo (simulación)\n0) Volver\n";
+        const std::string op = leer("Opción: ");
+        const std::time_t ahora = std::time(nullptr);
+        if (op.empty() || op == "0") return;
+        if (op == "1") ubicaciones(d, ahora);
+        else if (op == "2") etaConductor(d, ahora);
+        else if (op == "3") masCercano(d, ahora);
+        else if (op == "4") {
+            double min = 0;
+            if (!entrada::numero(leer("Minutos que pasan (1 a 1440): "), min) || min < 1 || min > 1440) {
+                std::cout << "Escribe un número de minutos entre 1 y 1440.\n";
+                continue;
+            }
+            const auto eventos = avanzar(d, static_cast<int>(min));
+            modificado = true;
+            for (const auto& e : eventos) std::cout << "  " << e << '\n';
+            if (eventos.empty()) std::cout << "  Nadie llegó a su destino todavía.\n";
+            ubicaciones(d, ahora + static_cast<std::time_t>(min) * 60);
+        } else std::cout << "Opción no válida.\n";
     }
 }
 
@@ -123,7 +187,8 @@ void menu(Datos& d, const std::string& carpeta) {
                   << "3) Ver los 3 grafos\n"
                   << "4) Ver datos\n"
                   << "5) Gestionar datos (agregar, editar, desactivar, eliminar)\n"
-                  << "6) Guardar cambios" << (modificado ? " [hay cambios sin guardar]" : "") << "\n"
+                  << "6) Conductores: ubicación, ETA y simulación\n"
+                  << "7) Guardar cambios" << (modificado ? " [hay cambios sin guardar]" : "") << "\n"
                   << "0) Salir\n";
         const std::string op = leer("Opción: ");
         if (op.empty() || op == "0") {
@@ -135,7 +200,8 @@ void menu(Datos& d, const std::string& carpeta) {
         else if (op == "3") mostrarGrafos(d);
         else if (op == "4") listarTodo(d);
         else if (op == "5") menuCrud(d, modificado);
-        else if (op == "6") { if (guardar(d, carpeta)) modificado = false; }
+        else if (op == "6") menuConductores(d, modificado);
+        else if (op == "7") { if (guardar(d, carpeta)) modificado = false; }
         else std::cout << "Opción no válida.\n";
     }
 }

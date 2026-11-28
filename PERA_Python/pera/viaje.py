@@ -90,7 +90,7 @@ def evaluar(d: Datos, camino: Camino, v: Vehiculo, fav: GasolineraFavorita) -> R
         res.minutos += r.minutos
         res.peajes += r.peajes
         peajes += r.costo_peajes * factor
-    res.costo_peajes = round(peajes)
+    res.costo_peajes = int(peajes + 0.5)  # mitad hacia arriba, igual que en C++
     res.galones = res.km / v.km_por_galon
-    res.costo_combustible = round(res.galones * fav.precio_galon(d, v))
+    res.costo_combustible = int(res.galones * fav.precio_galon(d, v) + 0.5)
     return res
