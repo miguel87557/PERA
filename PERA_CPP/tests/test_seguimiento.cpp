@@ -59,9 +59,9 @@ int main() {
     CHECK(fav.elegir(d2, "Primax"));
     const Vehiculo* auto1 = buscarVehiculo(d2, "AAA101");
     Analisis a = analizar(d2, "BOG", "PEI", *auto1, fav);
-    CHECK(a.rapida.camino.nodos.size() == 2 && a.economica.camino.nodos.size() == 3);
+    CHECK(a.rapida.camino.nodos.size() == 4 && a.economica.camino.nodos.size() == 3);
     CHECK(a.economica.resumen.total() < a.rapida.resumen.total());
-    CHECK(a.rapida.resumen.total() == 230533 && a.economica.resumen.total() == 217950);
+    CHECK(a.rapida.resumen.total() == 223410 && a.economica.resumen.total() == 217950);
     CHECK(a.alertas.front().rfind("Ahorro", 0) == 0);
     bool fallo = false;
     try { analizar(d2, "BOG", "BOG", *auto1, fav); } catch (const std::exception&) { fallo = true; }

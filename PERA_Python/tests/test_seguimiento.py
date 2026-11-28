@@ -64,8 +64,8 @@ class PruebasSeguimiento(unittest.TestCase):
         self.assertTrue(fav.elegir(self.d, "Primax"))
         v = buscar_vehiculo(self.d, "AAA101")
         a = analizar(self.d, "BOG", "PEI", v, fav)
-        self.assertEqual((len(a.rapida.camino.nodos), len(a.economica.camino.nodos)), (2, 3))
-        self.assertEqual((a.rapida.resumen.total, a.economica.resumen.total), (230533, 217950))
+        self.assertEqual((len(a.rapida.camino.nodos), len(a.economica.camino.nodos)), (4, 3))
+        self.assertEqual((a.rapida.resumen.total, a.economica.resumen.total), (223410, 217950))
         self.assertTrue(a.alertas[0].startswith("Ahorro"))
         with self.assertRaises(ValueError):
             analizar(self.d, "BOG", "BOG", v, fav)

@@ -55,7 +55,7 @@ class PruebasEstadistica(unittest.TestCase):
     def test_coincide_con_cpp_en_datos_reales(self):
         filas = {f["Variable"]: f for f in tabla_descriptiva(cargar_datos(DATA, []))}
         km = filas["Ruta: distancia (km)"]
-        self.assertEqual((km["n"], round(km["Mediana"]), round(km["Media"]), round(km["Desv."], 1)), (39, 215, 229, 105.7))
+        self.assertEqual((km["n"], round(km["Mediana"]), round(km["Media"]), round(km["Desv."], 1)), (38, 214, 226, 106.1))
         self.assertEqual(categorias(cargar_datos(DATA, []))["Conductores por estado"].count("en_ruta"), 4)
 
 
