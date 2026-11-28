@@ -1,0 +1,18 @@
+# Capitales departamentales de Colombia. Coordenadas del centro urbano (grados decimales).
+id,nombre,departamento,lat,lon,activo
+BOG,Bogotá,Cundinamarca,4.7110,-74.0721,1
+MDE,Medellín,Antioquia,6.2442,-75.5812,1
+CLO,Cali,Valle del Cauca,3.4516,-76.5320,1
+BAQ,Barranquilla,Atlántico,10.9685,-74.7813,1
+CTG,Cartagena,Bolívar,10.3910,-75.4794,1
+BGA,Bucaramanga,Santander,7.1193,-73.1227,1
+VUP,Valledupar,Cesar,10.4631,-73.2532,1
+SMR,Santa Marta,Magdalena,11.2408,-74.1990,1
+PEI,Pereira,Risaralda,4.8133,-75.6961,1
+CUC,Cúcuta,Norte de Santander,7.8939,-72.5078,1
+VVC,Villavicencio,Meta,4.1420,-73.6266,1
+PSO,Pasto,Nariño,1.2136,-77.2811,1
+MZL,Manizales,Caldas,5.0703,-75.5138,1
+IBE,Ibagué,Tolima,4.4389,-75.2322,1
+TJA,Tunja,Boyacá,5.5353,-73.3678,1
+MTR,Montería,Córdoba,8.7480,-75.8814,1

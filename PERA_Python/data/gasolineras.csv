@@ -1,0 +1,7 @@
+# Precio por galón en COP. Referencia aproximada de estaciones en Colombia; el usuario puede actualizarlo.
+marca,corriente_cop_gal,extra_cop_gal,acpm_cop_gal,activo
+Terpel,15890,20200,14400,1
+Primax,15820,20120,14340,1
+Texaco,15930,20250,14450,1
+Biomax,15760,20050,14280,1
+Petrobras,15850,20150,14380,1

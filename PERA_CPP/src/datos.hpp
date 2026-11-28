@@ -1,0 +1,15 @@
+#pragma once
+#include <string>
+#include <vector>
+
+#include "modelos.hpp"
+
+// Opción B: sistema sin datos.
+Datos datosVacios();
+
+// Opción A: lee los CSV de `carpeta`. Las filas con error se omiten y quedan en `avisos`.
+// Lanza std::runtime_error si falta algún archivo.
+Datos cargarDatos(const std::string& carpeta, std::vector<std::string>& avisos);
+
+// Revisa referencias entre entidades (rutas -> ciudades, vehículos -> categorías, etc.).
+void validarReferencias(const Datos& d, std::vector<std::string>& avisos);

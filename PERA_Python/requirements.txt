@@ -1,0 +1,7 @@
+# Loop 1.1 no necesita librerías externas (solo la biblioteca estándar de Python 3.10+).
+# Se activan en la Fase 3 (Loop 3.2):
+# streamlit
+# plotly
+# folium
+# streamlit-folium
+# pandas
