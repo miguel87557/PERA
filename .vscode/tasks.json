@@ -1,0 +1,65 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "C++: compilar PERA",
+      "type": "shell",
+      "command": "g++",
+      "args": ["-std=c++17", "-O2", "-Wall", "-Wextra", "src/*.cpp", "-o", "pera.exe"],
+      "options": { "cwd": "${workspaceFolder}/PERA_CPP" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "C++: compilar PERA (con símbolos para depurar)",
+      "type": "shell",
+      "command": "g++",
+      "args": ["-std=c++17", "-g", "-O0", "-Wall", "-Wextra", "src/*.cpp", "-o", "pera_debug.exe"],
+      "options": { "cwd": "${workspaceFolder}/PERA_CPP" },
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "C++: ejecutar PERA (datos reales)",
+      "type": "shell",
+      "command": ".\\pera.exe A",
+      "options": { "cwd": "${workspaceFolder}/PERA_CPP" },
+      "dependsOn": "C++: compilar PERA",
+      "problemMatcher": [],
+      "presentation": { "focus": true, "panel": "dedicated" }
+    },
+    {
+      "label": "C++: pruebas (CRUD, seguimiento y estadística)",
+      "type": "shell",
+      "command": "g++ -std=c++17 -Wall -Wextra src/crud.cpp src/datos.cpp tests/test_crud.cpp -o test_crud.exe; if ($?) { .\\test_crud.exe }; g++ -std=c++17 -Wall -Wextra src/seguimiento.cpp src/optimizador.cpp src/viaje.cpp src/grafo.cpp src/datos.cpp tests/test_seguimiento.cpp -o test_seg.exe; if ($?) { .\\test_seg.exe }; g++ -std=c++17 -Wall -Wextra src/estadistica.cpp tests/test_estadistica.cpp -o test_est.exe; if ($?) { .\\test_est.exe }; Remove-Item -Recurse -Force tmp_prueba -ErrorAction SilentlyContinue",
+      "options": { "cwd": "${workspaceFolder}/PERA_CPP", "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] } },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Python: ejecutar PERA en consola",
+      "type": "shell",
+      "command": "${workspaceFolder}/PERA_Python/.venv/Scripts/python.exe main.py",
+      "options": { "cwd": "${workspaceFolder}/PERA_Python" },
+      "problemMatcher": [],
+      "presentation": { "focus": true, "panel": "dedicated" }
+    },
+    {
+      "label": "Python: pruebas",
+      "type": "shell",
+      "command": "${workspaceFolder}/PERA_Python/.venv/Scripts/python.exe -m unittest discover -s tests -v",
+      "options": { "cwd": "${workspaceFolder}/PERA_Python" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Python: abrir el dashboard (Streamlit)",
+      "type": "shell",
+      "command": "${workspaceFolder}/PERA_Python/.venv/Scripts/python.exe -m streamlit run app.py",
+      "options": { "cwd": "${workspaceFolder}/PERA_Python" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    }
+  ]
+}
