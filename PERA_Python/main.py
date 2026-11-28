@@ -17,7 +17,7 @@ from pera.listados import horas, pesos
 from pera.modelos import Datos
 from pera.optimizador import analizar
 from pera.ui_crud import leer, menu_crud
-from pera.viaje import GasolineraFavorita, buscar_vehiculo
+from pera.viaje import GasolineraFavorita, buscar_vehiculo, cargar_favorita, guardar_favorita
 
 CARPETA_DATA = Path(__file__).resolve().parent / "data"
 
@@ -42,13 +42,17 @@ def nombre_ciudad(d: Datos, id_: str) -> str:
     return next((c.nombre for c in d.ciudades if c.id == id_), id_)
 
 
-def elegir_gasolinera(d: Datos, fav: GasolineraFavorita) -> None:
+def elegir_gasolinera(d: Datos, fav: GasolineraFavorita, carpeta: Path) -> None:
     if not any(g.activo for g in d.gasolineras):
         print("No hay gasolineras activas.")
         return
     listados.listar_gasolineras(d)
     if fav.elegir(d, leer("Escribe la marca de tu favorita: ")):
         print(f"Gasolinera favorita: {fav.marca}. Todo el combustible se calcula con su precio.")
+        try:
+            guardar_favorita(fav, carpeta)
+        except OSError as e:
+            print(f"No se pudo recordar la favorita: {e}")
     else:
         print("Marca no válida.")
 
@@ -179,6 +183,7 @@ def guardar(d: Datos, carpeta: Path) -> bool:
 
 def menu(d: Datos, carpeta: Path) -> None:
     fav = GasolineraFavorita()
+    cargar_favorita(d, fav, carpeta)
     modificado = False
     while True:
         marca = f" [{fav.marca}]" if fav.hay() else " [sin elegir]"
@@ -198,7 +203,7 @@ def menu(d: Datos, carpeta: Path) -> None:
                 guardar(d, carpeta)
             return
         if op == "1":
-            elegir_gasolinera(d, fav)
+            elegir_gasolinera(d, fav, carpeta)
         elif op == "2":
             calcular_ruta(d, fav)
         elif op == "3":

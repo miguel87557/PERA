@@ -6,6 +6,7 @@ Sin favorita elegida, los cálculos de combustible se rechazan (ValueError).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from .grafo import Camino, Grafo, construir_grafo
 from .modelos import Datos, Ruta, Vehiculo
@@ -37,6 +38,22 @@ class GasolineraFavorita:
                     raise ValueError(f"{g.marca} no tiene precio de {v.combustible}")
                 return p
         raise ValueError(f"La gasolinera favorita '{self.marca}' ya no está activa")
+
+
+def guardar_favorita(fav: GasolineraFavorita, carpeta: str | Path) -> None:
+    """La favorita se guarda en `carpeta`/favorita.txt (el mismo archivo que usa PERA_CPP)."""
+    if fav.marca is None:
+        return
+    c = Path(carpeta)
+    c.mkdir(parents=True, exist_ok=True)
+    (c / "favorita.txt").write_text(fav.marca + "\n", encoding="utf-8")
+
+
+def cargar_favorita(d: Datos, fav: GasolineraFavorita, carpeta: str | Path) -> None:
+    """Sin archivo no hace nada; si la marca ya no existe, queda sin elegir."""
+    f = Path(carpeta) / "favorita.txt"
+    if f.is_file():
+        fav.elegir(d, f.read_text(encoding="utf-8").strip())
 
 
 def buscar_vehiculo(d: Datos, placa: str) -> Vehiculo | None:

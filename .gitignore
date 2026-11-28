@@ -3,3 +3,7 @@
 __pycache__/
 *.pyc
 .venv/
+
+# preferencia local de cada persona
+**/data/favorita.txt
+mapa_pera.html

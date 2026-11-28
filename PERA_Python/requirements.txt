@@ -1,7 +1,8 @@
-# Loop 1.1 no necesita librerías externas (solo la biblioteca estándar de Python 3.10+).
-# Se activan en la Fase 3 (Loop 3.2):
-# streamlit
-# plotly
-# folium
-# streamlit-folium
-# pandas
+# Dashboard (Loop 3.2). Instalar en un entorno virtual:
+#   python -m venv .venv
+#   .venv\Scripts\pip install -r requirements.txt
+# Los módulos de consola (main.py) y las pruebas del CRUD no necesitan estas librerías.
+streamlit
+plotly
+folium
+pandas
