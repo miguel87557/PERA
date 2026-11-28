@@ -15,7 +15,8 @@ void listarResumen(const Datos& d) {
     tabla::imprimir("Resumen de datos", {"Entidad", "Registros", "Activos"},
                     {fila("Ciudades", d.ciudades), fila("Rutas", d.rutas), fila("Gasolineras", d.gasolineras),
                      fila("Categorías", d.categorias), fila("Vehículos", d.vehiculos),
-                     fila("Conductores", d.conductores)});
+                     fila("Conductores", d.conductores), fila("Grupos", d.grupos),
+                     fila("Investigadores", d.investigadores)});
 }
 
 void listarCiudades(const Datos& d) {
@@ -74,6 +75,18 @@ void listarConductores(const Datos& d) {
     tabla::imprimir("Conductores", {"Id", "Nombre", "Documento", "Teléfono", "Placa", "Ubicación", "Estado", "Registro"}, f);
 }
 
+void listarGrupos(const Datos& d) {
+    std::vector<std::vector<std::string>> f;
+    for (const auto& g : d.grupos) f.push_back({g.id, g.nombre, g.curso, estado(g.activo)});
+    tabla::imprimir("Grupos", {"Id", "Nombre", "Curso", "Estado"}, f);
+}
+
+void listarInvestigadores(const Datos& d) {
+    std::vector<std::vector<std::string>> f;
+    for (const auto& i : d.investigadores) f.push_back({i.id, i.nombre, i.iniciales, i.grupo, estado(i.activo)});
+    tabla::imprimir("Investigadores", {"Id", "Nombre", "Iniciales", "Grupo", "Estado"}, f);
+}
+
 void listarTodo(const Datos& d) {
     listarResumen(d);
     listarCiudades(d);
@@ -82,4 +95,6 @@ void listarTodo(const Datos& d) {
     listarCategorias(d);
     listarVehiculos(d);
     listarConductores(d);
+    listarGrupos(d);
+    listarInvestigadores(d);
 }

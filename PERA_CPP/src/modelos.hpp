@@ -49,6 +49,17 @@ struct Conductor {
     bool activo = true;
 };
 
+// Datos del equipo que entrega el trabajo.
+struct Grupo {
+    std::string id, nombre, curso;
+    bool activo = true;
+};
+
+struct Investigador {
+    std::string id, nombre, iniciales, grupo;  // grupo = id del grupo al que pertenece
+    bool activo = true;
+};
+
 struct Datos {
     std::vector<Ciudad> ciudades;
     std::vector<Ruta> rutas;
@@ -56,9 +67,12 @@ struct Datos {
     std::vector<Categoria> categorias;
     std::vector<Vehiculo> vehiculos;
     std::vector<Conductor> conductores;
+    std::vector<Grupo> grupos;
+    std::vector<Investigador> investigadores;
 
     bool vacio() const {
         return ciudades.empty() && rutas.empty() && gasolineras.empty() &&
-               categorias.empty() && vehiculos.empty() && conductores.empty();
+               categorias.empty() && vehiculos.empty() && conductores.empty() &&
+               grupos.empty() && investigadores.empty();
     }
 };

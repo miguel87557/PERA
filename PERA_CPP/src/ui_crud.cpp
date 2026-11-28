@@ -114,6 +114,25 @@ std::optional<Conductor> formConductor(const Datos& d, const Conductor* p) {
     return c;
 }
 
+std::optional<Grupo> formGrupo(const Datos& d, const Grupo* p) {
+    Grupo g = p ? *p : Grupo{};
+    g.id = p ? p->id : crud::siguienteIdGrupo(d);
+    if (!p) std::cout << "Id asignado: " << g.id << '\n';
+    g.nombre = campo("Nombre del grupo", g.nombre);
+    g.curso = campo("Curso", g.curso);
+    return g;
+}
+
+std::optional<Investigador> formInvestigador(const Datos& d, const Investigador* p) {
+    Investigador i = p ? *p : Investigador{};
+    i.id = p ? p->id : crud::siguienteIdInvestigador(d);
+    if (!p) std::cout << "Id asignado: " << i.id << '\n';
+    i.nombre = campo("Nombre completo", i.nombre);
+    i.iniciales = mayus(campo("Iniciales (ej. MG)", i.iniciales));
+    i.grupo = mayus(campo("Id del grupo (ej. G01)", i.grupo));
+    return i;
+}
+
 // ---------- Menú genérico por entidad ----------
 
 struct Entidad {
@@ -246,9 +265,47 @@ void menuCrud(Datos& d, bool& mod) {
             if (confirmar("Se elimina " + id + " para siempre")) resultado(crud::eliminarConductor(d, id), mod, "Conductor eliminado");
         }};
 
+    const Entidad grupos{"Grupos", [&] { listarGrupos(d); },
+        [&] { if (auto g = formGrupo(d, nullptr)) resultado(crud::agregarGrupo(d, *g), mod, "Grupo agregado"); },
+        [&] {
+            const std::string id = mayus(leer("Id del grupo a editar: "));
+            const Grupo* p = buscar(d.grupos, [&](const Grupo& x) { return x.id == id; });
+            if (!p) { std::cout << "No existe ese grupo.\n"; return; }
+            const Grupo actual = *p;
+            if (auto g = formGrupo(d, &actual)) resultado(crud::editarGrupo(d, *g), mod, "Grupo actualizado");
+        },
+        [&] {
+            const std::string id = mayus(leer("Id del grupo: "));
+            bool activar;
+            if (pedirAccion(activar)) resultado(crud::estadoGrupo(d, id, activar), mod, activar ? "Grupo reactivado" : "Grupo desactivado");
+        },
+        [&] {
+            const std::string id = mayus(leer("Id del grupo a eliminar: "));
+            if (confirmar("Se elimina " + id + " para siempre")) resultado(crud::eliminarGrupo(d, id), mod, "Grupo eliminado");
+        }};
+
+    const Entidad investigadores{"Investigadores", [&] { listarInvestigadores(d); },
+        [&] { if (auto i = formInvestigador(d, nullptr)) resultado(crud::agregarInvestigador(d, *i), mod, "Investigador agregado"); },
+        [&] {
+            const std::string id = mayus(leer("Id del investigador a editar: "));
+            const Investigador* p = buscar(d.investigadores, [&](const Investigador& x) { return x.id == id; });
+            if (!p) { std::cout << "No existe ese investigador.\n"; return; }
+            const Investigador actual = *p;
+            if (auto i = formInvestigador(d, &actual)) resultado(crud::editarInvestigador(d, *i), mod, "Investigador actualizado");
+        },
+        [&] {
+            const std::string id = mayus(leer("Id del investigador: "));
+            bool activar;
+            if (pedirAccion(activar)) resultado(crud::estadoInvestigador(d, id, activar), mod, activar ? "Investigador reactivado" : "Investigador desactivado");
+        },
+        [&] {
+            const std::string id = mayus(leer("Id del investigador a eliminar: "));
+            if (confirmar("Se elimina " + id + " para siempre")) resultado(crud::eliminarInvestigador(d, id), mod, "Investigador eliminado");
+        }};
+
     while (true) {
         std::cout << "\n=== Gestión de datos (CRUD) ===\n1) Ciudades\n2) Rutas\n3) Peajes de un tramo\n"
-                     "4) Categorías de vehículo\n5) Vehículos\n6) Conductores\n0) Volver\n";
+                     "4) Categorías de vehículo\n5) Vehículos\n6) Conductores\n7) Grupos\n8) Investigadores\n0) Volver\n";
         const std::string op = leer("Opción: ");
         if (op.empty() || op == "0") return;
         if (op == "1") menuEntidad(ciudades);
@@ -263,6 +320,8 @@ void menuCrud(Datos& d, bool& mod) {
         else if (op == "4") menuEntidad(categorias);
         else if (op == "5") menuEntidad(vehiculos);
         else if (op == "6") menuEntidad(conductores);
+        else if (op == "7") menuEntidad(grupos);
+        else if (op == "8") menuEntidad(investigadores);
         else std::cout << "Opción no válida.\n";
     }
 }

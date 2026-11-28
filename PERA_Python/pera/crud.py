@@ -11,7 +11,7 @@ import re
 from dataclasses import replace
 from typing import Callable, TypeVar
 
-from .modelos import Categoria, Ciudad, Conductor, Datos, Ruta, Vehiculo
+from .modelos import Categoria, Ciudad, Conductor, Datos, Grupo, Investigador, Ruta, Vehiculo
 
 E = TypeVar("E")
 Error = str
@@ -142,6 +142,36 @@ def _val_conductor(d: Datos, c: Conductor, nuevo: bool) -> Error:
             return "El avance debe estar entre 0 y 100"
         if c.estado != "en_ruta":
             return "Un conductor en un tramo debe estar en_ruta"
+    return ""
+
+
+def _val_grupo(d: Datos, g: Grupo, nuevo: bool) -> Error:
+    if not re.fullmatch(r"G[0-9]{2,3}", g.id):
+        return "El id del grupo es una G y 2 o 3 números (ejemplo: G01)"
+    if not g.nombre:
+        return "Escribe el nombre del grupo"
+    if not g.curso:
+        return "Escribe el curso del grupo"
+    if nuevo and any(x.id == g.id for x in d.grupos):
+        return f"Ya existe un grupo con id {g.id}"
+    if any(x.id != g.id and x.nombre == g.nombre for x in d.grupos):
+        return f"Ya existe un grupo llamado {g.nombre}"
+    return ""
+
+
+def _val_investigador(d: Datos, i: Investigador, nuevo: bool) -> Error:
+    if not re.fullmatch(r"I[0-9]{2,3}", i.id):
+        return "El id del investigador es una I y 2 o 3 números (ejemplo: I01)"
+    if not i.nombre:
+        return "Escribe el nombre del investigador"
+    if not re.fullmatch(r"[A-Z]{2,3}", i.iniciales):
+        return "Las iniciales son 2 o 3 letras mayúsculas (ejemplo: MG)"
+    if not any(g.id == i.grupo and (g.activo or not i.activo) for g in d.grupos):
+        return f"El grupo no existe o está desactivado: {i.grupo}"
+    if nuevo and any(x.id == i.id for x in d.investigadores):
+        return f"Ya existe un investigador con id {i.id}"
+    if any(x.id != i.id and x.grupo == i.grupo and x.iniciales == i.iniciales for x in d.investigadores):
+        return f"Ya hay un integrante con las iniciales {i.iniciales} en ese grupo"
     return ""
 
 
@@ -324,6 +354,57 @@ def estado_conductor(d: Datos, id_: str, activo: bool) -> Error:
 
 def eliminar_conductor(d: Datos, id_: str) -> Error:
     return _eliminar(d, d.conductores, lambda x: x.id == id_, _sin_dependencias)
+
+
+# ---------- Grupos e investigadores ----------
+
+def agregar_grupo(d: Datos, g: Grupo) -> Error:
+    return _agregar(d, d.grupos, g, _val_grupo)
+
+
+def editar_grupo(d: Datos, g: Grupo) -> Error:
+    return _editar(d, d.grupos, g, lambda x: x.id == g.id, _val_grupo)
+
+
+def estado_grupo(d: Datos, id_: str, activo: bool) -> Error:
+    def dep(dd: Datos, g: Grupo) -> Error:
+        return f"El grupo {g.id} tiene investigadores activos" if any(i.activo and i.grupo == g.id for i in dd.investigadores) else ""
+    return _estado(d, d.grupos, lambda x: x.id == id_, activo, _val_grupo, dep)
+
+
+def eliminar_grupo(d: Datos, id_: str) -> Error:
+    def ref(dd: Datos, g: Grupo) -> Error:
+        return f"El grupo {g.id} tiene investigadores" if any(i.grupo == g.id for i in dd.investigadores) else ""
+    return _eliminar(d, d.grupos, lambda x: x.id == id_, ref)
+
+
+def agregar_investigador(d: Datos, i: Investigador) -> Error:
+    return _agregar(d, d.investigadores, i, _val_investigador)
+
+
+def editar_investigador(d: Datos, i: Investigador) -> Error:
+    return _editar(d, d.investigadores, i, lambda x: x.id == i.id, _val_investigador)
+
+
+def estado_investigador(d: Datos, id_: str, activo: bool) -> Error:
+    return _estado(d, d.investigadores, lambda x: x.id == id_, activo, _val_investigador, _sin_dependencias)
+
+
+def eliminar_investigador(d: Datos, id_: str) -> Error:
+    return _eliminar(d, d.investigadores, lambda x: x.id == id_, _sin_dependencias)
+
+
+def _siguiente(letra: str, ids: list[str], digitos: int = 2) -> str:
+    numeros = [int(i[1:]) for i in ids if re.fullmatch(letra + r"[0-9]+", i)]
+    return f"{letra}{max(numeros, default=0) + 1:0{digitos}d}"
+
+
+def siguiente_id_grupo(d: Datos) -> str:
+    return _siguiente("G", [g.id for g in d.grupos])
+
+
+def siguiente_id_investigador(d: Datos) -> str:
+    return _siguiente("I", [i.id for i in d.investigadores])
 
 
 def siguiente_id_conductor(d: Datos) -> str:

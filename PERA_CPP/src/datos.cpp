@@ -71,6 +71,13 @@ Datos cargarDatos(const std::string& carpeta, std::vector<std::string>& avisos) 
                                  csv::aDouble(f[8]), f[9], csv::aLong(f[10]) != 0});
     });
 
+    cargarArchivo(carpeta, "grupos.csv", 4, avisos, [&](const auto& f) {
+        d.grupos.push_back({f[0], f[1], f[2], csv::aLong(f[3]) != 0});
+    });
+    cargarArchivo(carpeta, "investigadores.csv", 5, avisos, [&](const auto& f) {
+        d.investigadores.push_back({f[0], f[1], f[2], f[3], csv::aLong(f[4]) != 0});
+    });
+
     validarReferencias(d, avisos);
     return d;
 }
@@ -122,6 +129,30 @@ void guardarDatos(const Datos& d, const std::string& carpeta) {
                     c.estado + "," + b(c.activo));
     escribir("conductores.csv",
              "id,nombre,documento,telefono,placa,ciudad_actual,tramo_origen,tramo_destino,avance_pct,estado,activo", f);
+
+    f.clear();
+    for (const auto& g : d.grupos) f.push_back(g.id + "," + g.nombre + "," + g.curso + "," + b(g.activo));
+    escribir("grupos.csv", "id,nombre,curso,activo", f);
+
+    f.clear();
+    for (const auto& i : d.investigadores)
+        f.push_back(i.id + "," + i.nombre + "," + i.iniciales + "," + i.grupo + "," + b(i.activo));
+    escribir("investigadores.csv", "id,nombre,iniciales,grupo,activo", f);
+}
+
+void exportarIdentificacion(const Datos& d, const std::string& ruta) {
+    std::ofstream out(ruta, std::ios::binary | std::ios::trunc);
+    if (!out) throw std::runtime_error("No se pudo escribir " + ruta);
+    out << "PERA - Programa Estadístico de Rutas de Automóviles\n"
+           "Universidad Popular del Cesar - Estructura de datos - Parcial 3\n\n";
+    for (const auto& g : d.grupos) {
+        if (!g.activo) continue;
+        out << g.nombre << " (" << g.id << ") - " << g.curso << "\n";
+        for (const auto& i : d.investigadores)
+            if (i.activo && i.grupo == g.id) out << "  " << i.iniciales << " - " << i.nombre << " (" << i.id << ")\n";
+        out << "\n";
+    }
+    if (!out) throw std::runtime_error("Error al escribir " + ruta);
 }
 
 void validarReferencias(const Datos& d, std::vector<std::string>& avisos) {
@@ -135,6 +166,10 @@ void validarReferencias(const Datos& d, std::vector<std::string>& avisos) {
         bool ok = std::any_of(d.categorias.begin(), d.categorias.end(),
                               [&](const Categoria& c) { return c.nombre == v.categoria; });
         if (!ok) avisos.push_back("vehiculos: categoría desconocida '" + v.categoria + "' en " + v.placa);
+    }
+    for (const auto& i : d.investigadores) {
+        bool ok = std::any_of(d.grupos.begin(), d.grupos.end(), [&](const Grupo& g) { return g.id == i.grupo; });
+        if (!ok) avisos.push_back("investigadores: grupo desconocido '" + i.grupo + "' en " + i.id);
     }
     for (const auto& c : d.conductores) {
         bool ok = std::any_of(d.vehiculos.begin(), d.vehiculos.end(),

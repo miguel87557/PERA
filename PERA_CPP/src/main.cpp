@@ -183,6 +183,16 @@ bool guardar(const Datos& d, const std::string& carpeta) {
     }
 }
 
+void exportar(const Datos& d, const std::string& carpeta) {
+    const std::string ruta = carpeta + "/identificacion_estudiantes.txt";
+    try {
+        exportarIdentificacion(d, ruta);
+        std::cout << "Identificación de los estudiantes guardada en '" << ruta << "'.\n";
+    } catch (const std::exception& e) {
+        std::cout << "No se pudo exportar: " << e.what() << '\n';
+    }
+}
+
 void menu(Datos& d, const std::string& carpeta) {
     GasolineraFavorita fav;
     cargarFavorita(d, fav, carpeta);
@@ -196,6 +206,7 @@ void menu(Datos& d, const std::string& carpeta) {
                   << "5) Gestionar datos (agregar, editar, desactivar, eliminar)\n"
                   << "6) Ver datos y grafos\n"
                   << "7) Guardar cambios" << (modificado ? " [hay cambios sin guardar]" : "") << "\n"
+                  << "8) Exportar identificación de los estudiantes (.txt)\n"
                   << "0) Salir\n";
         const std::string op = leer("Opción: ");
         if (op.empty() || op == "0") {
@@ -209,6 +220,7 @@ void menu(Datos& d, const std::string& carpeta) {
         else if (op == "5") menuCrud(d, modificado);
         else if (op == "6") { listarTodo(d); mostrarGrafos(d); }
         else if (op == "7") { if (guardar(d, carpeta)) modificado = false; }
+        else if (op == "8") exportar(d, carpeta);
         else std::cout << "Opción no válida.\n";
     }
 }

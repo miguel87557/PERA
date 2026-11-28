@@ -72,6 +72,23 @@ class Conductor:
 
 
 @dataclass
+class Grupo:
+    id: str
+    nombre: str
+    curso: str
+    activo: bool = True
+
+
+@dataclass
+class Investigador:
+    id: str
+    nombre: str
+    iniciales: str
+    grupo: str  # id del grupo al que pertenece
+    activo: bool = True
+
+
+@dataclass
 class Datos:
     ciudades: list[Ciudad] = field(default_factory=list)
     rutas: list[Ruta] = field(default_factory=list)
@@ -79,7 +96,9 @@ class Datos:
     categorias: list[Categoria] = field(default_factory=list)
     vehiculos: list[Vehiculo] = field(default_factory=list)
     conductores: list[Conductor] = field(default_factory=list)
+    grupos: list[Grupo] = field(default_factory=list)
+    investigadores: list[Investigador] = field(default_factory=list)
 
     def vacio(self) -> bool:
-        return not any((self.ciudades, self.rutas, self.gasolineras,
-                        self.categorias, self.vehiculos, self.conductores))
+        return not any((self.ciudades, self.rutas, self.gasolineras, self.categorias, self.vehiculos,
+                        self.conductores, self.grupos, self.investigadores))

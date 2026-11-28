@@ -15,11 +15,11 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from pera import crud, seguimiento
-from pera.datos import cargar_datos, datos_vacios, guardar_datos
+from pera.datos import cargar_datos, datos_vacios, guardar_datos, texto_identificacion
 from pera.estadistica import describir, frecuencias, histograma
 from pera.listados import horas, pesos
 from pera.mapa import construir_mapa
-from pera.modelos import Categoria, Ciudad, Conductor, Datos, Ruta, Vehiculo
+from pera.modelos import Categoria, Ciudad, Conductor, Datos, Grupo, Investigador, Ruta, Vehiculo
 from pera.optimizador import analizar
 from pera.reportes import categorias, tabla_descriptiva, variables
 from pera.viaje import GasolineraFavorita, cargar_favorita, guardar_favorita
@@ -54,7 +54,7 @@ def pantalla_inicio() -> None:
     if b.button("Iniciar el sistema vacío", width="stretch"):
         iniciar("B")
         st.rerun()
-    st.caption("Los datos reales son 16 capitales, 22 tramos, 5 gasolineras y una flota de ejemplo. "
+    st.caption("Los datos reales son 27 capitales con carretera, 39 tramos, 5 gasolineras y una flota de ejemplo. "
                "Distancias, tiempos, peajes y precios son valores aproximados de referencia.")
 
 
@@ -83,7 +83,11 @@ def df(lista: list) -> pd.DataFrame:
 
 def mostrar_mapa(m, alto: int, clave: str) -> None:
     """Inserta el mapa de Folium tal cual (sin streamlit-folium): el propio mapa se centra sobre Colombia."""
-    components.html(m.get_root().render(), height=alto + 4)
+    html = m.get_root().render()
+    if hasattr(st, "iframe"):          # Streamlit reciente: components.html quedó obsoleto
+        st.iframe(html, height=alto + 4)
+    else:
+        components.html(html, height=alto + 4)
 
 
 # ---------------------------------------------------------------- gráficos (una serie: sin leyenda)
@@ -153,6 +157,9 @@ with st.sidebar:
             st.rerun()
         except OSError as e:
             st.error(f"No se pudo guardar: {e}")
+    st.download_button("Descargar identificación (.txt)", texto_identificacion(d),
+                       file_name="identificacion_estudiantes.txt", mime="text/plain", width="stretch",
+                       disabled=not d.grupos)
     if st.button("Volver al inicio", width="stretch"):
         del st.session_state["d"]
         st.rerun()
@@ -382,6 +389,27 @@ def f_conductor(p: Conductor | None, k: str) -> Conductor | None:
     return None
 
 
+def f_grupo(p: Grupo | None, k: str) -> Grupo | None:
+    with st.form(k):
+        nombre = st.text_input("Nombre del grupo", p.nombre if p else "")
+        curso = st.text_input("Curso", p.curso if p else "Estructura de datos 2026-2")
+        if st.form_submit_button("Guardar"):
+            return Grupo(p.id if p else crud.siguiente_id_grupo(d), nombre.strip(), curso.strip(), p.activo if p else True)
+    return None
+
+
+def f_investigador(p: Investigador | None, k: str) -> Investigador | None:
+    ids = [g.id for g in d.grupos]
+    with st.form(k):
+        nombre = st.text_input("Nombre completo", p.nombre if p else "")
+        ini = st.text_input("Iniciales (ej. MG)", p.iniciales if p else "").upper()
+        grupo = st.selectbox("Grupo", ids, index=ids.index(p.grupo) if p and p.grupo in ids else 0) if ids else ""
+        if st.form_submit_button("Guardar"):
+            return Investigador(p.id if p else crud.siguiente_id_investigador(d), nombre.strip(), ini.strip(), grupo,
+                                p.activo if p else True)
+    return None
+
+
 def par(clave: str) -> tuple[str, str]:
     a, b = clave.split("|")
     return a, b
@@ -403,6 +431,11 @@ ENTIDADES = {
                   crud.agregar_vehiculo, crud.editar_vehiculo, crud.estado_vehiculo, crud.eliminar_vehiculo),
     "Conductores": (lambda: d.conductores, lambda x: x.id, lambda x: f"{x.id} · {x.nombre}", f_conductor,
                     crud.agregar_conductor, crud.editar_conductor, crud.estado_conductor, crud.eliminar_conductor),
+    "Grupos": (lambda: d.grupos, lambda x: x.id, lambda x: f"{x.id} · {x.nombre}", f_grupo,
+               crud.agregar_grupo, crud.editar_grupo, crud.estado_grupo, crud.eliminar_grupo),
+    "Investigadores": (lambda: d.investigadores, lambda x: x.id, lambda x: f"{x.id} · {x.iniciales} · {x.nombre}",
+                       f_investigador, crud.agregar_investigador, crud.editar_investigador, crud.estado_investigador,
+                       crud.eliminar_investigador),
 }
 
 

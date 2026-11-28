@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Callable
 
 from . import crud, listados
-from .modelos import Categoria, Ciudad, Conductor, Datos, Ruta, Vehiculo
+from .modelos import Categoria, Ciudad, Conductor, Datos, Grupo, Investigador, Ruta, Vehiculo
 
 
 def leer(pregunta: str) -> str:
@@ -102,6 +102,25 @@ def form_conductor(d: Datos, p: Conductor | None) -> Conductor | None:
         return None
     est = campo("Estado", "en_ruta")
     return Conductor(id_, nombre, doc, tel, placa, "", o, t, av, est, activo)
+
+
+def form_grupo(d: Datos, p: Grupo | None) -> Grupo:
+    id_ = p.id if p else crud.siguiente_id_grupo(d)
+    if not p:
+        print(f"Id asignado: {id_}")
+    nombre = campo("Nombre del grupo", p.nombre if p else "")
+    curso = campo("Curso", p.curso if p else "")
+    return Grupo(id_, nombre, curso, p.activo if p else True)
+
+
+def form_investigador(d: Datos, p: Investigador | None) -> Investigador:
+    id_ = p.id if p else crud.siguiente_id_investigador(d)
+    if not p:
+        print(f"Id asignado: {id_}")
+    nombre = campo("Nombre completo", p.nombre if p else "")
+    ini = campo("Iniciales (ej. MG)", p.iniciales if p else "").upper()
+    grupo = campo("Id del grupo (ej. G01)", p.grupo if p else "").upper()
+    return Investigador(id_, nombre, ini, grupo, p.activo if p else True)
 
 
 # ---------- Menús ----------
@@ -245,6 +264,43 @@ def menu_crud(d: Datos) -> bool:
         id_ = leer("Id del conductor a eliminar: ").upper()
         return confirmar(f"Se elimina {id_} para siempre") and _resultado(crud.eliminar_conductor(d, id_), "Conductor eliminado")
 
+    # Grupos
+    def agregar_grupo():
+        return _resultado(crud.agregar_grupo(d, form_grupo(d, None)), "Grupo agregado")
+
+    def editar_grupo():
+        id_ = leer("Id del grupo a editar: ").upper()
+        p = buscar(d.grupos, lambda x: x.id == id_, "No existe ese grupo.")
+        return p and _resultado(crud.editar_grupo(d, form_grupo(d, p)), "Grupo actualizado")
+
+    def estado_grupo():
+        id_ = leer("Id del grupo: ").upper()
+        a = _accion()
+        return a is not None and _resultado(crud.estado_grupo(d, id_, a), "Grupo reactivado" if a else "Grupo desactivado")
+
+    def eliminar_grupo():
+        id_ = leer("Id del grupo a eliminar: ").upper()
+        return confirmar(f"Se elimina {id_} para siempre") and _resultado(crud.eliminar_grupo(d, id_), "Grupo eliminado")
+
+    # Investigadores
+    def agregar_investigador():
+        return _resultado(crud.agregar_investigador(d, form_investigador(d, None)), "Investigador agregado")
+
+    def editar_investigador():
+        id_ = leer("Id del investigador a editar: ").upper()
+        p = buscar(d.investigadores, lambda x: x.id == id_, "No existe ese investigador.")
+        return p and _resultado(crud.editar_investigador(d, form_investigador(d, p)), "Investigador actualizado")
+
+    def estado_investigador():
+        id_ = leer("Id del investigador: ").upper()
+        a = _accion()
+        return a is not None and _resultado(crud.estado_investigador(d, id_, a),
+                                            "Investigador reactivado" if a else "Investigador desactivado")
+
+    def eliminar_investigador():
+        id_ = leer("Id del investigador a eliminar: ").upper()
+        return confirmar(f"Se elimina {id_} para siempre") and _resultado(crud.eliminar_investigador(d, id_), "Investigador eliminado")
+
     def peajes():
         listados.listar_peajes(d)
         a, b = tramo()
@@ -256,7 +312,7 @@ def menu_crud(d: Datos) -> bool:
     cambio = False
     while True:
         print("\n=== Gestión de datos (CRUD) ===\n1) Ciudades\n2) Rutas\n3) Peajes de un tramo\n"
-              "4) Categorías de vehículo\n5) Vehículos\n6) Conductores\n0) Volver")
+              "4) Categorías de vehículo\n5) Vehículos\n6) Conductores\n7) Grupos\n8) Investigadores\n0) Volver")
         op = leer("Opción: ")
         if op in ("", "0"):
             return cambio
@@ -277,5 +333,11 @@ def menu_crud(d: Datos) -> bool:
         elif op == "6":
             cambio = _menu_entidad("Conductores", lambda: listados.listar_conductores(d), agregar_conductor,
                                    editar_conductor, estado_conductor, eliminar_conductor) or cambio
+        elif op == "7":
+            cambio = _menu_entidad("Grupos", lambda: listados.listar_grupos(d), agregar_grupo, editar_grupo,
+                                   estado_grupo, eliminar_grupo) or cambio
+        elif op == "8":
+            cambio = _menu_entidad("Investigadores", lambda: listados.listar_investigadores(d), agregar_investigador,
+                                   editar_investigador, estado_investigador, eliminar_investigador) or cambio
         else:
             print("Opción no válida.")

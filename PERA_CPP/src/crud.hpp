@@ -43,6 +43,17 @@ Error agregarConductor(Datos& d, const Conductor& c);
 Error editarConductor(Datos& d, const Conductor& c);
 Error estadoConductor(Datos& d, const std::string& id, bool activo);
 Error eliminarConductor(Datos& d, const std::string& id);
+// Grupos (clave: id) e investigadores (clave: id)
+Error agregarGrupo(Datos& d, const Grupo& g);
+Error editarGrupo(Datos& d, const Grupo& g);
+Error estadoGrupo(Datos& d, const std::string& id, bool activo);
+Error eliminarGrupo(Datos& d, const std::string& id);
+Error agregarInvestigador(Datos& d, const Investigador& i);
+Error editarInvestigador(Datos& d, const Investigador& i);
+Error estadoInvestigador(Datos& d, const std::string& id, bool activo);
+Error eliminarInvestigador(Datos& d, const std::string& id);
+std::string siguienteIdGrupo(const Datos& d);          // G02, G03...
+std::string siguienteIdInvestigador(const Datos& d);   // I04, I05...
 std::string siguienteIdConductor(const Datos& d);  // D009, D010...
 
 }  // namespace crud

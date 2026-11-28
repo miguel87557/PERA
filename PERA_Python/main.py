@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from pera import listados, seguimiento, tabla
-from pera.datos import cargar_datos, datos_vacios, guardar_datos
+from pera.datos import cargar_datos, datos_vacios, exportar_identificacion, guardar_datos
 from pera.grafo import grafo_distancia, grafo_peajes, grafo_tiempo
 from pera.listados import horas, pesos
 from pera.modelos import Datos
@@ -181,6 +181,15 @@ def guardar(d: Datos, carpeta: Path) -> bool:
     return True
 
 
+def exportar(d: Datos, carpeta: Path) -> None:
+    ruta = carpeta / "identificacion_estudiantes.txt"
+    try:
+        exportar_identificacion(d, ruta)
+        print(f"Identificación de los estudiantes guardada en '{ruta}'.")
+    except OSError as e:
+        print(f"No se pudo exportar: {e}")
+
+
 def menu(d: Datos, carpeta: Path) -> None:
     fav = GasolineraFavorita()
     cargar_favorita(d, fav, carpeta)
@@ -196,6 +205,7 @@ def menu(d: Datos, carpeta: Path) -> None:
               "5) Gestionar datos (agregar, editar, desactivar, eliminar)\n"
               "6) Conductores: ubicación, ETA y simulación\n"
               f"7) Guardar cambios{pendiente}\n"
+              "8) Exportar identificación de los estudiantes (.txt)\n"
               "0) Salir")
         op = leer("Opción: ")
         if op in ("", "0"):
@@ -217,6 +227,8 @@ def menu(d: Datos, carpeta: Path) -> None:
         elif op == "7":
             if guardar(d, carpeta):
                 modificado = False
+        elif op == "8":
+            exportar(d, carpeta)
         else:
             print("Opción no válida.")
 

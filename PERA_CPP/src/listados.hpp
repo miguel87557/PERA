@@ -10,4 +10,6 @@ void listarGasolineras(const Datos& d);
 void listarCategorias(const Datos& d);
 void listarVehiculos(const Datos& d);
 void listarConductores(const Datos& d);
+void listarGrupos(const Datos& d);
+void listarInvestigadores(const Datos& d);
 void listarTodo(const Datos& d);

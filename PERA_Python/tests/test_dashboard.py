@@ -55,7 +55,7 @@ class PruebasEstadistica(unittest.TestCase):
     def test_coincide_con_cpp_en_datos_reales(self):
         filas = {f["Variable"]: f for f in tabla_descriptiva(cargar_datos(DATA, []))}
         km = filas["Ruta: distancia (km)"]
-        self.assertEqual((km["n"], round(km["Mediana"]), round(km["Media"]), round(km["Desv."], 1)), (22, 225, 259, 124.2))
+        self.assertEqual((km["n"], round(km["Mediana"]), round(km["Media"]), round(km["Desv."], 1)), (39, 215, 232, 107.2))
         self.assertEqual(categorias(cargar_datos(DATA, []))["Conductores por estado"].count("en_ruta"), 4)
 
 
@@ -118,7 +118,7 @@ class PruebasApp(unittest.TestCase):
         at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=60).run()
         at.button[0].click().run()
         self.assertFalse(at.exception, [e.value for e in at.exception])
-        self.assertEqual(at.metric[0].value, "16")                       # 16 ciudades
+        self.assertEqual(at.metric[0].value, "27")                      # 27 ciudades
         at.radio(key="seccion").set_value("Rutas óptimas").run()
         # Sin favorita, la sección de rutas pide elegirla
         self.assertTrue(any("gasolinera favorita" in w.value for w in at.warning))

@@ -1,4 +1,4 @@
-# Capitales departamentales de Colombia. Coordenadas del centro urbano (grados decimales).
+# Capitales departamentales de Colombia con acceso por carretera (sin Leticia, Mitú, Inírida, Puerto Carreño ni San Andrés). Coordenadas del centro urbano (grados decimales).
 id,nombre,departamento,lat,lon,activo
 BOG,Bogotá,Cundinamarca,4.7110,-74.0721,1
 MDE,Medellín,Antioquia,6.2442,-75.5812,1
@@ -16,3 +16,14 @@ MZL,Manizales,Caldas,5.0703,-75.5138,1
 IBE,Ibagué,Tolima,4.4389,-75.2322,1
 TJA,Tunja,Boyacá,5.5353,-73.3678,1
 MTR,Montería,Córdoba,8.7480,-75.8814,1
+PPN,Popayán,Cauca,2.4448,-76.6147,1
+NVA,Neiva,Huila,2.9273,-75.2819,1
+AXM,Armenia,Quindío,4.5339,-75.6811,1
+RCH,Riohacha,La Guajira,11.5444,-72.9072,1
+SIN,Sincelejo,Sucre,9.3047,-75.3978,1
+EYP,Yopal,Casanare,5.3378,-72.3959,1
+AUC,Arauca,Arauca,7.0847,-70.7591,1
+UIB,Quibdó,Chocó,5.6947,-76.6611,1
+FLA,Florencia,Caquetá,1.6144,-75.6062,1
+MCP,Mocoa,Putumayo,1.1492,-76.6477,1
+SJE,San José del Guaviare,Guaviare,2.5729,-72.6459,1

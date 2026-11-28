@@ -122,6 +122,32 @@ Error validar(const Datos& d, const Conductor& c, bool nuevo) {
     return "";
 }
 
+Error validar(const Datos& d, const Grupo& g, bool nuevo) {
+    if (!(g.id.size() >= 3 && g.id.size() <= 4 && g.id[0] == 'G' && texto(g.id.substr(1), 2, 3, digito)))
+        return "El id del grupo es una G y 2 o 3 números (ejemplo: G01)";
+    if (g.nombre.empty()) return "Escribe el nombre del grupo";
+    if (g.curso.empty()) return "Escribe el curso del grupo";
+    if (nuevo && hay(d.grupos, [&](const Grupo& x) { return x.id == g.id; })) return "Ya existe un grupo con id " + g.id;
+    if (hay(d.grupos, [&](const Grupo& x) { return x.id != g.id && x.nombre == g.nombre; }))
+        return "Ya existe un grupo llamado " + g.nombre;
+    return "";
+}
+
+Error validar(const Datos& d, const Investigador& i, bool nuevo) {
+    if (!(i.id.size() >= 3 && i.id.size() <= 4 && i.id[0] == 'I' && texto(i.id.substr(1), 2, 3, digito)))
+        return "El id del investigador es una I y 2 o 3 números (ejemplo: I01)";
+    if (i.nombre.empty()) return "Escribe el nombre del investigador";
+    if (!texto(i.iniciales, 2, 3, mayus)) return "Las iniciales son 2 o 3 letras mayúsculas (ejemplo: MG)";
+    if (!hay(d.grupos, [&](const Grupo& g) { return g.id == i.grupo && (g.activo || !i.activo); }))
+        return "El grupo no existe o está desactivado: " + i.grupo;
+    if (nuevo && hay(d.investigadores, [&](const Investigador& x) { return x.id == i.id; }))
+        return "Ya existe un investigador con id " + i.id;
+    if (hay(d.investigadores, [&](const Investigador& x) {
+            return x.id != i.id && x.grupo == i.grupo && x.iniciales == i.iniciales; }))
+        return "Ya hay un integrante con las iniciales " + i.iniciales + " en ese grupo";
+    return "";
+}
+
 // ---------- Operaciones genéricas ----------
 
 template <class E>
@@ -288,6 +314,62 @@ Error estadoConductor(Datos& d, const std::string& id, bool activo) {
 Error eliminarConductor(Datos& d, const std::string& id) {
     return eliminarGen(d, d.conductores, [&](const Conductor& x) { return x.id == id; },
         [](const Datos&, const Conductor&) -> Error { return ""; });
+}
+
+// ---------- Grupos e investigadores ----------
+
+Error agregarGrupo(Datos& d, const Grupo& g) { return agregar<Grupo>(d, d.grupos, g, validar); }
+Error editarGrupo(Datos& d, const Grupo& g) {
+    return editar<Grupo>(d, d.grupos, g, [&](const Grupo& x) { return x.id == g.id; }, validar);
+}
+Error estadoGrupo(Datos& d, const std::string& id, bool activo) {
+    return cambiarEstado<Grupo>(d, d.grupos, [&](const Grupo& x) { return x.id == id; }, activo, validar,
+        [](const Datos& dd, const Grupo& g) -> Error {
+            if (hay(dd.investigadores, [&](const Investigador& i) { return i.activo && i.grupo == g.id; }))
+                return "El grupo " + g.id + " tiene investigadores activos";
+            return "";
+        });
+}
+Error eliminarGrupo(Datos& d, const std::string& id) {
+    return eliminarGen(d, d.grupos, [&](const Grupo& x) { return x.id == id; },
+        [](const Datos& dd, const Grupo& g) -> Error {
+            if (hay(dd.investigadores, [&](const Investigador& i) { return i.grupo == g.id; }))
+                return "El grupo " + g.id + " tiene investigadores";
+            return "";
+        });
+}
+
+Error agregarInvestigador(Datos& d, const Investigador& i) { return agregar<Investigador>(d, d.investigadores, i, validar); }
+Error editarInvestigador(Datos& d, const Investigador& i) {
+    return editar<Investigador>(d, d.investigadores, i, [&](const Investigador& x) { return x.id == i.id; }, validar);
+}
+Error estadoInvestigador(Datos& d, const std::string& id, bool activo) {
+    return cambiarEstado<Investigador>(d, d.investigadores, [&](const Investigador& x) { return x.id == id; }, activo,
+        validar, [](const Datos&, const Investigador&) -> Error { return ""; });
+}
+Error eliminarInvestigador(Datos& d, const std::string& id) {
+    return eliminarGen(d, d.investigadores, [&](const Investigador& x) { return x.id == id; },
+        [](const Datos&, const Investigador&) -> Error { return ""; });
+}
+
+static std::string siguienteId(char letra, size_t digitos, const std::vector<std::string>& ids) {
+    int mayor = 0;
+    for (const auto& id : ids)
+        if (id.size() > 1 && id[0] == letra && texto(id.substr(1), 1, 4, digito)) mayor = std::max(mayor, std::stoi(id.substr(1)));
+    std::string n = std::to_string(mayor + 1);
+    return std::string(1, letra) + std::string(digitos > n.size() ? digitos - n.size() : 0, '0') + n;
+}
+
+std::string siguienteIdGrupo(const Datos& d) {
+    std::vector<std::string> ids;
+    for (const auto& g : d.grupos) ids.push_back(g.id);
+    return siguienteId('G', 2, ids);
+}
+
+std::string siguienteIdInvestigador(const Datos& d) {
+    std::vector<std::string> ids;
+    for (const auto& i : d.investigadores) ids.push_back(i.id);
+    return siguienteId('I', 2, ids);
 }
 
 std::string siguienteIdConductor(const Datos& d) {

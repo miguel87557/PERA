@@ -24,7 +24,8 @@ def listar_resumen(d: Datos) -> None:
 
     tabla.imprimir("Resumen de datos", ["Entidad", "Registros", "Activos"], [
         fila("Ciudades", d.ciudades), fila("Rutas", d.rutas), fila("Gasolineras", d.gasolineras),
-        fila("Categorías", d.categorias), fila("Vehículos", d.vehiculos), fila("Conductores", d.conductores)])
+        fila("Categorías", d.categorias), fila("Vehículos", d.vehiculos), fila("Conductores", d.conductores),
+        fila("Grupos", d.grupos), fila("Investigadores", d.investigadores)])
 
 
 def listar_ciudades(d: Datos) -> None:
@@ -73,6 +74,16 @@ def listar_conductores(d: Datos) -> None:
                    ["Id", "Nombre", "Documento", "Teléfono", "Placa", "Ubicación", "Estado", "Registro"], filas)
 
 
+def listar_grupos(d: Datos) -> None:
+    tabla.imprimir("Grupos", ["Id", "Nombre", "Curso", "Estado"],
+                   [[g.id, g.nombre, g.curso, estado(g.activo)] for g in d.grupos])
+
+
+def listar_investigadores(d: Datos) -> None:
+    tabla.imprimir("Investigadores", ["Id", "Nombre", "Iniciales", "Grupo", "Estado"],
+                   [[i.id, i.nombre, i.iniciales, i.grupo, estado(i.activo)] for i in d.investigadores])
+
+
 def listar_todo(d: Datos) -> None:
     listar_resumen(d)
     listar_ciudades(d)
@@ -81,3 +92,5 @@ def listar_todo(d: Datos) -> None:
     listar_categorias(d)
     listar_vehiculos(d)
     listar_conductores(d)
+    listar_grupos(d)
+    listar_investigadores(d)

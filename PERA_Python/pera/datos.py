@@ -5,8 +5,8 @@ import csv
 from pathlib import Path
 from typing import Callable
 
-from .modelos import (Categoria, Ciudad, Conductor, Datos, Gasolinera, Ruta,
-                      Vehiculo)
+from .modelos import (Categoria, Ciudad, Conductor, Datos, Gasolinera, Grupo,
+                      Investigador, Ruta, Vehiculo)
 
 
 def datos_vacios() -> Datos:
@@ -60,12 +60,15 @@ def cargar_datos(carpeta: str | Path, avisos: list[str]) -> Datos:
         f[0], f[1], f[2], int(f[3]), f[4], float(f[5]), f[6], f[7] == "1"))
     d.conductores = _cargar(c, "conductores.csv", 11, avisos, lambda f: Conductor(
         f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], float(f[8]), f[9], f[10] == "1"))
+    d.grupos = _cargar(c, "grupos.csv", 4, avisos, lambda f: Grupo(f[0], f[1], f[2], f[3] == "1"))
+    d.investigadores = _cargar(c, "investigadores.csv", 5, avisos, lambda f: Investigador(
+        f[0], f[1], f[2], f[3], f[4] == "1"))
     validar_referencias(d, avisos)
     return d
 
 
 def guardar_datos(d: Datos, carpeta: str | Path) -> None:
-    """Escribe los 6 CSV en `carpeta` (la crea si no existe). Lanza OSError si no puede escribir."""
+    """Escribe los 8 CSV en `carpeta` (la crea si no existe). Lanza OSError si no puede escribir."""
     c = Path(carpeta)
     c.mkdir(parents=True, exist_ok=True)
 
@@ -97,6 +100,27 @@ def guardar_datos(d: Datos, carpeta: str | Path) -> None:
              "id,nombre,documento,telefono,placa,ciudad_actual,tramo_origen,tramo_destino,avance_pct,estado,activo",
              [[x.id, x.nombre, x.documento, x.telefono, x.placa, x.ciudad_actual, x.tramo_origen,
                x.tramo_destino, n(x.avance_pct), x.estado, b(x.activo)] for x in d.conductores])
+    escribir("grupos.csv", "id,nombre,curso,activo", [[x.id, x.nombre, x.curso, b(x.activo)] for x in d.grupos])
+    escribir("investigadores.csv", "id,nombre,iniciales,grupo,activo",
+             [[x.id, x.nombre, x.iniciales, x.grupo, b(x.activo)] for x in d.investigadores])
+
+
+def texto_identificacion(d: Datos) -> str:
+    """Texto con la identificación de los estudiantes (grupos e investigadores activos)."""
+    lineas = ["PERA - Programa Estadístico de Rutas de Automóviles",
+              "Universidad Popular del Cesar - Estructura de datos - Parcial 3", ""]
+    for g in d.grupos:
+        if not g.activo:
+            continue
+        lineas.append(f"{g.nombre} ({g.id}) - {g.curso}")
+        lineas += [f"  {i.iniciales} - {i.nombre} ({i.id})" for i in d.investigadores if i.activo and i.grupo == g.id]
+        lineas.append("")
+    return "\n".join(lineas) + "\n"
+
+
+def exportar_identificacion(d: Datos, ruta: str | Path) -> None:
+    """Escribe el texto de identificación en `ruta`. Lanza OSError si no puede escribir."""
+    Path(ruta).write_text(texto_identificacion(d), encoding="utf-8", newline="\n")
 
 
 def validar_referencias(d: Datos, avisos: list[str]) -> None:
@@ -111,6 +135,10 @@ def validar_referencias(d: Datos, avisos: list[str]) -> None:
     for v in d.vehiculos:
         if v.categoria not in categorias:
             avisos.append(f"vehiculos: categoría desconocida '{v.categoria}' en {v.placa}")
+    grupos = {g.id for g in d.grupos}
+    for i in d.investigadores:
+        if i.grupo not in grupos:
+            avisos.append(f"investigadores: grupo desconocido '{i.grupo}' en {i.id}")
     for x in d.conductores:
         if x.placa not in placas:
             avisos.append(f"conductores: placa desconocida '{x.placa}' en {x.id}")
