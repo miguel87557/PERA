@@ -1,7 +1,9 @@
 """Mapa de Colombia con Folium: ciudades, rutas, rutas óptimas y conductores.
 
 Las líneas unen las ciudades en línea recta: muestran la conexión, no el trazado exacto de la carretera.
-Los colores de las tres rutas son las posiciones 1 a 3 de la paleta categórica validada (azul, naranja, aqua).
+Tema oscuro "centro de control": mosaicos de OpenStreetMap oscurecidos con un filtro CSS (los mosaicos oscuros
+de CARTO piden clave de API) y rutas en azul, ámbar y esmeralda.
+Las tres rutas también se distinguen por el grosor de la línea y por la leyenda, no solo por el color.
 
 Uso desde consola, para ver el mapa en el navegador:  python -m pera.mapa
 """
@@ -18,7 +20,7 @@ from .listados import horas
 from .modelos import Datos
 from .optimizador import Analisis
 
-COLOR_CORTA, COLOR_RAPIDA, COLOR_ECONOMICA = "#2a78d6", "#eb6834", "#1baf7a"
+COLOR_CORTA, COLOR_RAPIDA, COLOR_ECONOMICA = "#38BDF8", "#F59E0B", "#00D4AA"   # azul ruta, ámbar vial, esmeralda
 COLOR_ESTADO = {"en_ruta": "blue", "disponible": "green", "descanso": "gray"}
 CENTRO_COLOMBIA = (6.0, -74.3)
 ZOOM_COLOMBIA = 5.5
@@ -32,12 +34,13 @@ def _coords(d: Datos, ids: list[str]) -> list[tuple[float, float]]:
 def _leyenda(analisis: Analisis | None) -> str:
     filas = ""
     if analisis:
-        for op, color in ((analisis.corta, COLOR_CORTA), (analisis.rapida, COLOR_RAPIDA), (analisis.economica, COLOR_ECONOMICA)):
-            filas += (f'<div><span style="display:inline-block;width:22px;height:4px;background:{color};'
+        for op, color, grosor in ((analisis.corta, COLOR_CORTA, 8), (analisis.rapida, COLOR_RAPIDA, 5),
+                                  (analisis.economica, COLOR_ECONOMICA, 3)):
+            filas += (f'<div><span style="display:inline-block;width:22px;height:{grosor}px;background:{color};'
                       f'vertical-align:middle;margin-right:6px"></span>{op.criterio}</div>')
     filas += '<div><i class="fa fa-car" style="margin-right:6px"></i>Conductor</div>'
-    return ('<div style="position:fixed;bottom:24px;left:24px;z-index:9999;background:#fcfcfb;color:#0b0b0b;'
-            'padding:8px 12px;border:1px solid #c9c8c3;border-radius:6px;font:12px/1.6 system-ui,sans-serif">'
+    return ('<div style="position:fixed;bottom:24px;left:24px;z-index:9999;background:#161B26;color:#F1F5F9;'
+            'padding:8px 12px;border:1px solid #243044;border-radius:6px;font:12px/1.6 system-ui,sans-serif">'
             f'{filas}</div>')
 
 
@@ -53,7 +56,7 @@ def construir_mapa(d: Datos, analisis: Analisis | None = None, ahora: datetime |
     # Red de rutas: líneas grises y delgadas, para que las rutas óptimas resalten.
     for r in d.rutas:
         if r.activo and r.origen in activas and r.destino in activas:
-            folium.PolyLine(_coords(d, [r.origen, r.destino]), color="#9aa0a6", weight=2, opacity=0.8,
+            folium.PolyLine(_coords(d, [r.origen, r.destino]), color="#64748B", weight=2, opacity=0.8,
                             tooltip=f"{r.origen} - {r.destino}: {r.km:.0f} km, {horas(r.minutos)}").add_to(m)
 
     # Rutas óptimas: de la más gruesa a la más fina, para que se vean aunque coincidan.
@@ -65,8 +68,8 @@ def construir_mapa(d: Datos, analisis: Analisis | None = None, ahora: datetime |
 
     for c in d.ciudades:
         if c.activo:
-            folium.CircleMarker((c.lat, c.lon), radius=5, color="#52514e", weight=2, fill=True,
-                                fill_color="#fcfcfb", fill_opacity=1, tooltip=f"{c.nombre} ({c.departamento})").add_to(m)
+            folium.CircleMarker((c.lat, c.lon), radius=5, color="#94A3B8", weight=2, fill=True,
+                                fill_color="#0E1117", fill_opacity=1, tooltip=f"{c.nombre} ({c.departamento})").add_to(m)
 
     for c in d.conductores:
         if not c.activo:
@@ -82,6 +85,9 @@ def construir_mapa(d: Datos, analisis: Analisis | None = None, ahora: datetime |
         folium.Marker((p.lat, p.lon), tooltip=f"{c.nombre}: {p.texto}", popup=folium.Popup("<br>".join(lineas), max_width=260),
                       icon=folium.Icon(color=COLOR_ESTADO.get(c.estado, "gray"), icon="car", prefix="fa")).add_to(m)
 
+    m.get_root().header.add_child(folium.Element(
+        "<style>.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5);}"
+        ".leaflet-container{background:#0E1117;}</style>"))
     m.get_root().html.add_child(folium.Element(_leyenda(analisis)))
     # Si el contenedor cambia de tamaño después de cargar (pestañas, columnas), Leaflet queda descentrado:
     # al conocer el tamaño real se recalcula y se fija la vista una sola vez; después el usuario mueve el mapa libremente.

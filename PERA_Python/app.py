@@ -26,7 +26,8 @@ from pera.viaje import GasolineraFavorita, cargar_favorita, guardar_favorita
 
 # PERA_DATA permite usar otra carpeta de datos (las pruebas usan una copia temporal).
 CARPETA = Path(os.environ.get("PERA_DATA") or Path(__file__).resolve().parent / "data")
-AZUL, NARANJA, AQUA = "#2a78d6", "#eb6834", "#1baf7a"   # posiciones 1 a 3 de la paleta categórica validada
+ESMERALDA, AMBAR, AZUL_RUTA = "#00D4AA", "#F59E0B", "#38BDF8"   # tema oscuro: acento, peajes y rutas
+SUPERFICIE, TEXTO, GRILLA = "#0E1117", "#CBD5E1", "#243044"
 
 st.set_page_config(page_title="PERA", page_icon=":material/route:", layout="wide")
 
@@ -88,17 +89,17 @@ def mostrar_mapa(m, alto: int, clave: str) -> None:
 # ---------------------------------------------------------------- gráficos (una serie: sin leyenda)
 
 def estilo(fig: go.Figure, titulo_y: str, titulo_x: str = "") -> go.Figure:
-    fig.update_layout(margin=dict(l=8, r=8, t=24, b=8), height=320, paper_bgcolor="#fcfcfb", plot_bgcolor="#fcfcfb",
-                      font=dict(color="#52514e", size=12), bargap=0.18, showlegend=False,
-                      xaxis=dict(title=titulo_x, showgrid=False, linecolor="#c9c8c3", tickfont=dict(color="#52514e")),
-                      yaxis=dict(title=titulo_y, gridcolor="#eceae6", zeroline=False, tickfont=dict(color="#52514e")))
+    fig.update_layout(margin=dict(l=8, r=8, t=24, b=8), height=320, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(color=TEXTO, size=12), bargap=0.18, showlegend=False,
+                      xaxis=dict(title=titulo_x, showgrid=False, linecolor="#334155", tickfont=dict(color=TEXTO)),
+                      yaxis=dict(title=titulo_y, gridcolor=GRILLA, zeroline=False, tickfont=dict(color=TEXTO)))
     return fig
 
 
 def grafico_histograma(nombre: str, valores: list[float], decimales: int, intervalos: int) -> go.Figure:
     h = histograma(valores, intervalos)
     etiquetas = [f"{i.desde:.{decimales}f} a {i.hasta:.{decimales}f}" for i in h]
-    fig = go.Figure(go.Bar(x=etiquetas, y=[i.cuenta for i in h], marker=dict(color=AZUL, cornerradius=4),
+    fig = go.Figure(go.Bar(x=etiquetas, y=[i.cuenta for i in h], marker=dict(color=ESMERALDA, cornerradius=4),
                            text=[i.cuenta for i in h], textposition="outside", cliponaxis=False,
                            hovertemplate="Intervalo %{x}<br>%{y} registros<extra></extra>"))
     return estilo(fig, "Cantidad", nombre)
@@ -106,7 +107,7 @@ def grafico_histograma(nombre: str, valores: list[float], decimales: int, interv
 
 def grafico_barras(nombre: str, valores: list[str]) -> go.Figure:
     f = frecuencias(valores)
-    fig = go.Figure(go.Bar(x=[x.valor for x in f], y=[x.cuenta for x in f], marker=dict(color=AZUL, cornerradius=4),
+    fig = go.Figure(go.Bar(x=[x.valor for x in f], y=[x.cuenta for x in f], marker=dict(color=ESMERALDA, cornerradius=4),
                            text=[f"{x.porcentaje:.0f}%" for x in f], textposition="outside", cliponaxis=False,
                            hovertemplate="%{x}<br>%{y} registros<extra></extra>"))
     return estilo(fig, "Cantidad", nombre)
@@ -115,9 +116,9 @@ def grafico_barras(nombre: str, valores: list[str]) -> go.Figure:
 def grafico_costos(a) -> go.Figure:
     ops = [a.corta, a.rapida, a.economica]
     fig = go.Figure()
-    for nombre, color, campo in (("Peajes", AZUL, "costo_peajes"), ("Combustible", NARANJA, "costo_combustible")):
+    for nombre, color, campo in (("Peajes", AMBAR, "costo_peajes"), ("Combustible", AZUL_RUTA, "costo_combustible")):
         fig.add_bar(name=nombre, x=[o.criterio for o in ops], y=[getattr(o.resumen, campo) for o in ops],
-                    marker=dict(color=color, line=dict(color="#fcfcfb", width=2)),
+                    marker=dict(color=color, line=dict(color=SUPERFICIE, width=2)),
                     hovertemplate=f"{nombre}: " + "$%{y:,.0f}<extra></extra>")
     fig.update_layout(barmode="stack")
     estilo(fig, "COP")

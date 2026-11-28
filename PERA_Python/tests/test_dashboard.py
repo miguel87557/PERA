@@ -88,7 +88,7 @@ class PruebasMapa(unittest.TestCase):
         fav.elegir(d, "Primax")
         a = analizar(d, "BOG", "PEI", buscar_vehiculo(d, "AAA101"), fav)
         html = construir_mapa(d, a, destino="BGA").get_root().render()
-        for texto in ("Bogotá", "Pereira", "Laura Mejía", "Más económica", "#1baf7a", "Llega a BGA"):
+        for texto in ("Bogotá", "Pereira", "Laura Mejía", "Más económica", "#00D4AA", "Llega a BGA"):
             self.assertIn(texto, html)
         self.assertNotIn("Diana Quintero", html)           # D008 está desactivado
         vacio = construir_mapa(cargar_datos(DATA, [])).get_root().render()
