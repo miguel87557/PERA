@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
-ENTREGA = RAIZ / "entrega"
-ENTREGA_CPP = ENTREGA / "CPP"
-ENTREGA_PY = ENTREGA / "Python"
+REPO = RAIZ.parent                      # raíz del repositorio
+ENTREGA_CPP = REPO / "CPP"
+ENTREGA_PY = REPO / "Python"
 sys.path.insert(0, str(RAIZ / "tools"))
 
 import generar_entrega  # noqa: E402
@@ -39,7 +39,8 @@ class PruebasEntrega(unittest.TestCase):
             self.assertEqual({f.stem for f in (carpeta / "data").glob("*.csv")}, archivos)
         self.assertTrue((ENTREGA_PY / "requirements.txt").is_file())
         self.assertFalse((ENTREGA_CPP / "requirements.txt").exists())
-        self.assertEqual({f.name for f in ENTREGA.iterdir()}, {"CPP", "Python"})
+        carpetas = {f.name for f in REPO.iterdir() if f.is_dir() and not f.name.startswith(".")}
+        self.assertEqual(carpetas, {"CPP", "Python", "desarrollo"})   # lo único visible en la raíz
 
     def test_python_consola(self):
         entrada = "1\nprimax\n2\nBAQ\nPSO\nCCC301\n0\n"

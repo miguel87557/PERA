@@ -1,11 +1,11 @@
 """Genera la entrega en un solo archivo por lenguaje a partir de los módulos de PERA_CPP y PERA_Python.
 
     python tools/generar_entrega.py
-        ->  entrega/CPP/MG-MJ-JA.cpp      + entrega/CPP/data/
-            entrega/Python/MG-MJ-JA.py    + entrega/Python/data/ + entrega/Python/requirements.txt
+        ->  ../CPP/MG-MJ-JA.cpp      + ../CPP/data/
+            ../Python/MG-MJ-JA.py    + ../Python/data/ + ../Python/requirements.txt
 
 El código se edita en los módulos (PERA_CPP/src, PERA_Python/pera, PERA_Python/app.py y main.py);
-los archivos de entrega/ se vuelven a generar con este script, no se editan a mano.
+los archivos de CPP/ y Python/ se vuelven a generar con este script, no se editan a mano.
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ import shutil
 import sys
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parent.parent
-SALIDA = RAIZ / "entrega"
+RAIZ = Path(__file__).resolve().parent.parent   # carpeta desarrollo/ (módulos, pruebas y este generador)
+REPO = RAIZ.parent                              # raíz del repositorio: aquí quedan CPP/ y Python/
 NOMBRE = "MG-MJ-JA"
 AUTORES = "MG, MJ, JA"
 
@@ -190,24 +190,24 @@ from __future__ import annotations
     return cabecera + "\n".join(imports) + "\n\n\n" + "\n\n".join(cuerpos) + "\n\n" + dashboard + "\n\n" + final
 
 
-CARPETA_CPP = SALIDA / "CPP"
-CARPETA_PY = SALIDA / "Python"
+CARPETA_CPP = REPO / "CPP"
+CARPETA_PY = REPO / "Python"
 
 
 def main() -> None:
     """Cada lenguaje queda en su propia carpeta, con su programa y su carpeta data/, para probarlos por separado."""
-    if SALIDA.exists():
-        shutil.rmtree(SALIDA)
     for carpeta in (CARPETA_CPP, CARPETA_PY):
+        if carpeta.exists():
+            shutil.rmtree(carpeta)
         carpeta.mkdir(parents=True)
         shutil.copytree(RAIZ / "PERA_CPP" / "data", carpeta / "data",
                         ignore=shutil.ignore_patterns("favorita.txt", "identificacion_estudiantes.txt"))
     (CARPETA_CPP / f"{NOMBRE}.cpp").write_text(generar_cpp(), encoding="utf-8", newline="\n")
     (CARPETA_PY / f"{NOMBRE}.py").write_text(generar_py(), encoding="utf-8", newline="\n")
     (CARPETA_PY / "requirements.txt").write_text("streamlit>=1.67\nplotly\nfolium\npandas\n", encoding="utf-8", newline="\n")
-    print(f"Generado en {SALIDA}")
+    print(f"Generado en {REPO}")
     for f in (CARPETA_CPP / f"{NOMBRE}.cpp", CARPETA_PY / f"{NOMBRE}.py"):
-        print(f"  {f.relative_to(SALIDA)}: {len(f.read_text(encoding='utf-8').splitlines())} líneas")
+        print(f"  {f.relative_to(REPO)}: {len(f.read_text(encoding='utf-8').splitlines())} líneas")
 
 
 if __name__ == "__main__":
