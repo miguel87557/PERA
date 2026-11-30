@@ -1,6 +1,8 @@
 """Genera la entrega en un solo archivo por lenguaje a partir de los módulos de PERA_CPP y PERA_Python.
 
-    python tools/generar_entrega.py            ->  entrega/MG-MJ-JA.cpp, entrega/MG-MJ-JA.py, entrega/data/, entrega/requirements.txt
+    python tools/generar_entrega.py
+        ->  entrega/CPP/MG-MJ-JA.cpp      + entrega/CPP/data/
+            entrega/Python/MG-MJ-JA.py    + entrega/Python/data/ + entrega/Python/requirements.txt
 
 El código se edita en los módulos (PERA_CPP/src, PERA_Python/pera, PERA_Python/app.py y main.py);
 los archivos de entrega/ se vuelven a generar con este script, no se editan a mano.
@@ -188,18 +190,24 @@ from __future__ import annotations
     return cabecera + "\n".join(imports) + "\n\n\n" + "\n\n".join(cuerpos) + "\n\n" + dashboard + "\n\n" + final
 
 
+CARPETA_CPP = SALIDA / "CPP"
+CARPETA_PY = SALIDA / "Python"
+
+
 def main() -> None:
-    SALIDA.mkdir(exist_ok=True)
-    (SALIDA / f"{NOMBRE}.cpp").write_text(generar_cpp(), encoding="utf-8", newline="\n")
-    (SALIDA / f"{NOMBRE}.py").write_text(generar_py(), encoding="utf-8", newline="\n")
-    datos = SALIDA / "data"
-    if datos.exists():
-        shutil.rmtree(datos)
-    shutil.copytree(RAIZ / "PERA_CPP" / "data", datos, ignore=shutil.ignore_patterns("favorita.txt", "identificacion_estudiantes.txt"))
-    (SALIDA / "requirements.txt").write_text("streamlit>=1.67\nplotly\nfolium\npandas\n", encoding="utf-8", newline="\n")
+    """Cada lenguaje queda en su propia carpeta, con su programa y su carpeta data/, para probarlos por separado."""
+    if SALIDA.exists():
+        shutil.rmtree(SALIDA)
+    for carpeta in (CARPETA_CPP, CARPETA_PY):
+        carpeta.mkdir(parents=True)
+        shutil.copytree(RAIZ / "PERA_CPP" / "data", carpeta / "data",
+                        ignore=shutil.ignore_patterns("favorita.txt", "identificacion_estudiantes.txt"))
+    (CARPETA_CPP / f"{NOMBRE}.cpp").write_text(generar_cpp(), encoding="utf-8", newline="\n")
+    (CARPETA_PY / f"{NOMBRE}.py").write_text(generar_py(), encoding="utf-8", newline="\n")
+    (CARPETA_PY / "requirements.txt").write_text("streamlit>=1.67\nplotly\nfolium\npandas\n", encoding="utf-8", newline="\n")
     print(f"Generado en {SALIDA}")
-    for f in sorted(SALIDA.glob(f"{NOMBRE}.*")):
-        print(f"  {f.name}: {len(f.read_text(encoding='utf-8').splitlines())} líneas")
+    for f in (CARPETA_CPP / f"{NOMBRE}.cpp", CARPETA_PY / f"{NOMBRE}.py"):
+        print(f"  {f.relative_to(SALIDA)}: {len(f.read_text(encoding='utf-8').splitlines())} líneas")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
 ENTREGA = RAIZ / "entrega"
+ENTREGA_CPP = ENTREGA / "CPP"
+ENTREGA_PY = ENTREGA / "Python"
 sys.path.insert(0, str(RAIZ / "tools"))
 
 import generar_entrega  # noqa: E402
@@ -20,29 +22,38 @@ class PruebasEntrega(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.datos = Path(self._tmp.name) / "data"
-        shutil.copytree(ENTREGA / "data", self.datos)
+        shutil.copytree(ENTREGA_PY / "data", self.datos)
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def test_archivos_al_dia(self):
         """Si cambia el código de los módulos, hay que volver a correr tools/generar_entrega.py."""
-        self.assertEqual((ENTREGA / "MG-MJ-JA.cpp").read_text(encoding="utf-8"), generar_entrega.generar_cpp())
-        self.assertEqual((ENTREGA / "MG-MJ-JA.py").read_text(encoding="utf-8"), generar_entrega.generar_py())
+        self.assertEqual((ENTREGA_CPP / "MG-MJ-JA.cpp").read_text(encoding="utf-8"), generar_entrega.generar_cpp())
+        self.assertEqual((ENTREGA_PY / "MG-MJ-JA.py").read_text(encoding="utf-8"), generar_entrega.generar_py())
+
+    def test_carpetas_autosuficientes(self):
+        """Cada lenguaje se prueba por separado: su programa y su data/ completos."""
+        archivos = {"categorias", "ciudades", "conductores", "gasolineras", "grupos", "investigadores", "rutas", "vehiculos"}
+        for carpeta in (ENTREGA_CPP, ENTREGA_PY):
+            self.assertEqual({f.stem for f in (carpeta / "data").glob("*.csv")}, archivos)
+        self.assertTrue((ENTREGA_PY / "requirements.txt").is_file())
+        self.assertFalse((ENTREGA_CPP / "requirements.txt").exists())
+        self.assertEqual({f.name for f in ENTREGA.iterdir()}, {"CPP", "Python"})
 
     def test_python_consola(self):
         entrada = "1\nprimax\n2\nBAQ\nPSO\nCCC301\n0\n"
-        r = subprocess.run([sys.executable, str(ENTREGA / "MG-MJ-JA.py"), "A", str(self.datos)], input=entrada,
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "A", str(self.datos)], input=entrada,
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Más económica: Barranquilla -> Cartagena -> Montería -> Medellín -> Pereira -> Cali -> Popayán -> Pasto", r.stdout)
         self.assertIn("Recomendaciones:", r.stdout)
 
     def test_python_inicio_vacio_y_error(self):
-        r = subprocess.run([sys.executable, str(ENTREGA / "MG-MJ-JA.py"), "B", str(self.datos)], input="0\n",
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "B", str(self.datos)], input="0\n",
                            capture_output=True, text=True, encoding="utf-8")
         self.assertIn("Sistema iniciado vacío", r.stdout)
-        r = subprocess.run([sys.executable, str(ENTREGA / "MG-MJ-JA.py"), "A", str(self.datos / "no_existe")],
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "A", str(self.datos / "no_existe")],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 1)
 
@@ -50,7 +61,7 @@ class PruebasEntrega(unittest.TestCase):
         from streamlit.testing.v1 import AppTest
         os.environ["PERA_DATA"] = str(self.datos)
         try:
-            at = AppTest.from_file(str(ENTREGA / "MG-MJ-JA.py"), default_timeout=60).run()
+            at = AppTest.from_file(str(ENTREGA_PY / "MG-MJ-JA.py"), default_timeout=60).run()
             self.assertFalse(at.exception, [e.value for e in at.exception])
             at.button[0].click().run()
             self.assertEqual(at.metric[0].value, "27")
@@ -66,7 +77,7 @@ class PruebasEntrega(unittest.TestCase):
     @unittest.skipUnless(shutil.which("g++"), "no hay g++")
     def test_cpp_compila_y_corre(self):
         exe = Path(self._tmp.name) / "pera.exe"
-        c = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", str(ENTREGA / "MG-MJ-JA.cpp"), "-o", str(exe)],
+        c = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", str(ENTREGA_CPP / "MG-MJ-JA.cpp"), "-o", str(exe)],
                            capture_output=True, text=True)
         self.assertEqual(c.returncode, 0, c.stderr)
         self.assertEqual(c.stderr, "")                                        # sin advertencias

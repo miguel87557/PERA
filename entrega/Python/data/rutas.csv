@@ -1,0 +1,45 @@
+# Tramos por carretera. Cada fila vale en los dos sentidos.
+# km = distancia por carretera, minutos = tiempo de viaje en automóvil sin tráfico atípico,
+# peajes y costo_peajes_cop = total del tramo para categoría I (automóvil).
+# Valores aproximados de referencia; se pueden editar desde el CRUD.
+# Km y minutos de los tramos con capitales nuevas: contrastados con Rome2Rio, Himmera y Kupi (nov. 2026).
+# Los peajes (cantidad y costo) NO estan verificados: confirmarlos con las tarifas vigentes de INVIAS / ANI.
+origen,destino,km,minutos,peajes,costo_peajes_cop,activo
+BOG,TJA,150,165,3,36000,1
+BOG,VVC,120,180,3,43000,1
+BOG,IBE,195,240,4,52000,1
+BOG,MZL,295,390,6,78000,1
+BOG,MDE,415,510,6,90000,1
+TJA,BGA,300,390,3,35000,1
+BGA,CUC,200,270,3,32000,1
+BGA,VUP,410,450,3,36000,1
+BGA,MDE,540,630,5,62000,1
+VUP,SMR,215,210,2,20000,1
+VUP,BAQ,300,290,4,36000,1
+SMR,BAQ,100,105,2,29000,1
+BAQ,CTG,120,120,2,26000,1
+CTG,MTR,230,240,4,45000,1
+MTR,MDE,400,450,5,80000,1
+MDE,MZL,200,270,4,48000,1
+MDE,PEI,220,290,4,52000,1
+MZL,PEI,50,65,1,10000,1
+PEI,CLO,215,210,3,35000,1
+IBE,CLO,265,360,4,52000,1
+CLO,PPN,140,150,3,29000,1
+PPN,PSO,260,360,3,30000,1
+BOG,NVA,300,290,5,56000,1
+NVA,FLA,279,360,2,20000,1
+NVA,PPN,270,285,2,20000,1
+AXM,PEI,46,60,1,10500,1
+AXM,IBE,80,100,3,40000,1
+AXM,CLO,190,180,3,32000,1
+RCH,SMR,172,180,2,22000,1
+RCH,VUP,194,195,2,18000,1
+SIN,MTR,120,120,2,19000,1
+SIN,CTG,165,170,3,33000,1
+EYP,TJA,203,225,2,22000,1
+EYP,AUC,366,340,3,30000,1
+UIB,PEI,213,420,2,16000,1
+UIB,MDE,229,410,3,35000,1
+MCP,PSO,146,200,2,16000,1
+SJE,VVC,286,390,2,18000,1

@@ -1,0 +1,7 @@
+# Categorías de vehículo. factor_peaje multiplica el costo de peajes (categoría I = 1.0). Valores aproximados.
+categoria,descripcion,categoria_peaje,factor_peaje,activo
+AUTOMOVIL,Automóvil particular,I,1.0,1
+CAMIONETA,Camioneta o campero,I,1.0,1
+BUS,Bus o buseta,II,1.8,1
+CAMION_2E,Camión de 2 ejes,III,2.4,1
+TRACTOMULA,Tractomula de 5 ejes,V,4.6,1

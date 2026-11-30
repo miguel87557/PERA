@@ -1,0 +1,10 @@
+# Flota de ejemplo (placas ficticias). km_por_galon = rendimiento promedio en carretera.
+placa,marca,modelo,anio,categoria,km_por_galon,combustible,activo
+AAA101,Renault,Logan,2022,AUTOMOVIL,42,corriente,1
+AAA102,Chevrolet,Onix,2023,AUTOMOVIL,45,corriente,1
+AAA103,Toyota,Hilux,2021,CAMIONETA,28,acpm,1
+AAA104,Mazda,CX-5,2022,CAMIONETA,32,extra,1
+BBB201,Chevrolet,NPR Buseta,2020,BUS,14,acpm,1
+BBB202,Hino,Camión 300,2021,CAMION_2E,16,acpm,1
+CCC301,Kenworth,T800,2019,TRACTOMULA,6,acpm,1
+CCC302,International,LT625,2022,TRACTOMULA,6.5,acpm,1
