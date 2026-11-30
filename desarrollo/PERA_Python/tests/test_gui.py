@@ -180,6 +180,19 @@ class PruebasInterfaz(unittest.TestCase):
         textos = [e.lienzo_barras.itemcget(i, "text") for i in e.lienzo_barras.find_all() if e.lienzo_barras.type(i) == "text"]
         self.assertTrue(any("en_ruta" in t for t in textos))
 
+    def test_mapa_se_sirve_por_http(self):
+        """El mapa debe abrirse por http://127.0.0.1 (no file://) para que OpenStreetMap no bloquee las teselas."""
+        import urllib.request
+        from pera.mapa import construir_mapa
+        url = self.gui.publicar_mapa(construir_mapa(self.app.d))
+        self.assertTrue(url.startswith("http://127.0.0.1:"))
+        with urllib.request.urlopen(url, timeout=10) as r:
+            html = r.read().decode("utf-8")
+        self.assertEqual(r.status, 200)
+        self.assertIn("leaflet", html.lower())
+        self.assertIn("Bogotá", html)
+        self.assertEqual(self.gui.publicar_mapa(construir_mapa(self.app.d)), url)    # reutiliza el servidor
+
     def test_persistencia(self):
         p = self.pestana("Ciudades")
         p.poner({"id": "TST", "nombre": "Pruebaville", "departamento": "Cesar", "lat": "10.5", "lon": "-73.2"})

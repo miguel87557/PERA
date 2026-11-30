@@ -14,12 +14,16 @@ Este archivo reúne los módulos del proyecto en uno solo; se genera con tools/g
 from __future__ import annotations
 
 import csv
+import functools
 import heapq
+import http.server
 import math
 import os
 import re
+import socketserver
 import sys
 import tempfile
+import threading
 import types
 import webbrowser
 from collections import Counter
@@ -1749,6 +1753,31 @@ TIPOS_PEAJE = ["I", "II", "III", "IV", "V", "VI", "VII"]
 COMBUSTIBLES = ["corriente", "extra", "acpm"]
 
 
+class _ManejadorMapa(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args) -> None:  # sin mensajes en la consola
+        pass
+
+
+_servidor_mapa = None
+
+
+def publicar_mapa(mapa) -> str:
+    """Guarda el mapa de Folium y lo sirve por un servidor local; devuelve la dirección para abrirlo en el navegador.
+
+    Un archivo abierto directamente (file://) no envía la cabecera Referer y OpenStreetMap bloquea sus teselas
+    ("403 Access blocked"); por http://127.0.0.1 el fondo del mapa carga bien."""
+    global _servidor_mapa
+    carpeta = Path(tempfile.gettempdir()) / "pera_mapa"
+    carpeta.mkdir(exist_ok=True)
+    mapa.save(str(carpeta / "pera_mapa.html"))
+    if _servidor_mapa is None:
+        manejador = functools.partial(_ManejadorMapa, directory=str(carpeta))
+        _servidor_mapa = socketserver.ThreadingTCPServer(("127.0.0.1", 0), manejador)
+        _servidor_mapa.daemon_threads = True
+        threading.Thread(target=_servidor_mapa.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{_servidor_mapa.server_address[1]}/pera_mapa.html"
+
+
 def _num(texto: str, etiqueta: str) -> float:
     try:
         return float(texto.strip().replace(",", "."))
@@ -2590,10 +2619,7 @@ class App(tk.Tk if tk else object):
 
     def abrir_mapa(self, analisis=None, destino: str | None = None) -> None:
         try:
-            mapa = construir_mapa(self.d, analisis, self.ahora, destino)
-            ruta = Path(tempfile.gettempdir()) / "pera_mapa.html"
-            mapa.save(str(ruta))
-            webbrowser.open(ruta.as_uri())
+            webbrowser.open(publicar_mapa(construir_mapa(self.d, analisis, self.ahora, destino)))
         except RuntimeError as e:
             self.avisar(str(e), True)
 
