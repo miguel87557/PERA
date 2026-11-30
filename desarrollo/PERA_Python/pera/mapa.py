@@ -13,7 +13,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import folium
+try:
+    import folium
+except ImportError:  # sin folium todo funciona menos el mapa
+    folium = None
 
 from . import seguimiento
 from .listados import horas
@@ -48,6 +51,8 @@ def construir_mapa(d: Datos, analisis: Analisis | None = None, ahora: datetime |
                    destino: str | None = None) -> folium.Map:
     """Si se pasa `analisis`, dibuja las tres rutas óptimas. Si se pasa `destino`, el popup de cada
     conductor incluye su ETA hacia esa ciudad."""
+    if folium is None:
+        raise RuntimeError("Falta instalar folium para ver el mapa:  pip install folium")
     ahora = ahora or datetime.now()
     m = folium.Map(location=CENTRO_COLOMBIA, zoom_start=ZOOM_COLOMBIA, zoom_snap=0.5, min_zoom=4, tiles="OpenStreetMap",
                    control_scale=True)

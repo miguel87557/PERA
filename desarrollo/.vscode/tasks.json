@@ -78,7 +78,7 @@
       "problemMatcher": "$gcc"
     },
     {
-      "label": "Python: ejecutar PERA en consola",
+      "label": "Python: abrir la ventana de PERA",
       "type": "shell",
       "command": "${workspaceFolder}/PERA_Python/.venv/Scripts/python.exe main.py",
       "options": {
@@ -121,6 +121,19 @@
         "cwd": "${workspaceFolder}"
       },
       "problemMatcher": []
+    },
+    {
+      "label": "Python: menú de consola",
+      "type": "shell",
+      "command": "${workspaceFolder}/PERA_Python/.venv/Scripts/python.exe main.py --consola",
+      "options": {
+        "cwd": "${workspaceFolder}/PERA_Python"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "focus": true,
+        "panel": "dedicated"
+      }
     }
   ]
 }

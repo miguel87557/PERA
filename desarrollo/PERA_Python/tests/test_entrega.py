@@ -1,4 +1,4 @@
-"""Pruebas de la entrega (archivos únicos MG-MJ-JA). Desde PERA_Python:
+"""Pruebas de la entrega (archivos únicos MJ-MG-JA). Desde PERA_Python:
     python -m unittest tests.test_entrega -v
 Necesitan streamlit (dashboard) y g++ (C++); sin g++ la prueba de C++ se omite."""
 import os
@@ -29,8 +29,8 @@ class PruebasEntrega(unittest.TestCase):
 
     def test_archivos_al_dia(self):
         """Si cambia el código de los módulos, hay que volver a correr tools/generar_entrega.py."""
-        self.assertEqual((ENTREGA_CPP / "MG-MJ-JA.cpp").read_text(encoding="utf-8"), generar_entrega.generar_cpp())
-        self.assertEqual((ENTREGA_PY / "MG-MJ-JA.py").read_text(encoding="utf-8"), generar_entrega.generar_py())
+        self.assertEqual((ENTREGA_CPP / "MJ-MG-JA.cpp").read_text(encoding="utf-8"), generar_entrega.generar_cpp())
+        self.assertEqual((ENTREGA_PY / "MJ-MG-JA.py").read_text(encoding="utf-8"), generar_entrega.generar_py())
 
     def test_carpetas_autosuficientes(self):
         """Cada lenguaje se prueba por separado: su programa y su data/ completos."""
@@ -44,17 +44,17 @@ class PruebasEntrega(unittest.TestCase):
 
     def test_python_consola(self):
         entrada = "1\nprimax\n2\nBAQ\nPSO\nCCC301\n0\n"
-        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "A", str(self.datos)], input=entrada,
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MJ-MG-JA.py"), "--consola", "A", str(self.datos)], input=entrada,
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Más económica: Barranquilla -> Cartagena -> Montería -> Medellín -> Pereira -> Cali -> Popayán -> Pasto", r.stdout)
         self.assertIn("Recomendaciones:", r.stdout)
 
     def test_python_inicio_vacio_y_error(self):
-        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "B", str(self.datos)], input="0\n",
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MJ-MG-JA.py"), "--consola", "B", str(self.datos)], input="0\n",
                            capture_output=True, text=True, encoding="utf-8")
         self.assertIn("Sistema iniciado vacío", r.stdout)
-        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MG-MJ-JA.py"), "A", str(self.datos / "no_existe")],
+        r = subprocess.run([sys.executable, str(ENTREGA_PY / "MJ-MG-JA.py"), "--consola", "A", str(self.datos / "no_existe")],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 1)
 
@@ -62,7 +62,7 @@ class PruebasEntrega(unittest.TestCase):
         from streamlit.testing.v1 import AppTest
         os.environ["PERA_DATA"] = str(self.datos)
         try:
-            at = AppTest.from_file(str(ENTREGA_PY / "MG-MJ-JA.py"), default_timeout=60).run()
+            at = AppTest.from_file(str(ENTREGA_PY / "MJ-MG-JA.py"), default_timeout=60).run()
             self.assertFalse(at.exception, [e.value for e in at.exception])
             at.button[0].click().run()
             self.assertEqual(at.metric[0].value, "27")
@@ -75,10 +75,30 @@ class PruebasEntrega(unittest.TestCase):
         finally:
             os.environ.pop("PERA_DATA", None)
 
+    def test_python_abre_la_ventana(self):
+        """El archivo único crea la ventana (sin mainloop), con sus pestañas y los datos cargados."""
+        import importlib.util
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception:
+            self.skipTest("no hay Tkinter o pantalla")
+        spec = importlib.util.spec_from_file_location("pera_entrega_py", ENTREGA_PY / "MJ-MG-JA.py")
+        modulo = importlib.util.module_from_spec(spec)
+        sys.modules["pera_entrega_py"] = modulo     # los dataclasses lo necesitan registrado
+        spec.loader.exec_module(modulo)
+        app = modulo.App(modulo.cargar_datos(self.datos, []), self.datos)
+        try:
+            app.update_idletasks()
+            self.assertEqual(len(app.pestanas), 13)
+            self.assertEqual(len(app.pestanas[0].tabla.get_children()), 27)
+        finally:
+            app.destroy()
+
     @unittest.skipUnless(shutil.which("g++"), "no hay g++")
     def test_cpp_compila_y_corre(self):
         exe = Path(self._tmp.name) / "pera.exe"
-        c = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", str(ENTREGA_CPP / "MG-MJ-JA.cpp"), "-o", str(exe)],
+        c = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", str(ENTREGA_CPP / "MJ-MG-JA.cpp"), "-o", str(exe)],
                            capture_output=True, text=True)
         self.assertEqual(c.returncode, 0, c.stderr)
         self.assertEqual(c.stderr, "")                                        # sin advertencias

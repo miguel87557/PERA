@@ -1,10 +1,10 @@
 // ============================================================================
 // PERA - Programa Estadístico de Rutas de Automóviles
 // Universidad Popular del Cesar - Estructura de datos - Parcial 3
-// Autores: MG, MJ, JA
+// Autores: MJ, MG, JA
 //
 // Programa en C++ (versión C++17, sin librerías externas).
-//   Compilar:  g++ -std=c++17 -O2 MG-MJ-JA.cpp -o pera.exe
+//   Compilar:  g++ -std=c++17 -O2 MJ-MG-JA.cpp -o pera.exe
 //   Ejecutar:  pera.exe            (pregunta si cargar los datos reales o iniciar vacío)
 //              pera.exe A [carpeta_data]     datos reales      pera.exe B   sistema vacío
 // Los datos se leen y se guardan en la carpeta data/ (archivos CSV).

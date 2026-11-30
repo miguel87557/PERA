@@ -17,8 +17,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent   # carpeta desarrollo/ (módulos, pruebas y este generador)
 REPO = RAIZ.parent                              # raíz del repositorio: aquí quedan CPP/ y Python/
-NOMBRE = "MG-MJ-JA"
-AUTORES = "MG, MJ, JA"
+NOMBRE = "MJ-MG-JA"
+AUTORES = "MJ, MG, JA"
 
 # ------------------------------------------------------------------ C++
 
@@ -78,7 +78,7 @@ MODULOS_PY = [("modelos", "pera/modelos.py"), ("tabla", "pera/tabla.py"), ("list
               ("grafo", "pera/grafo.py"), ("estadistica", "pera/estadistica.py"), ("viaje", "pera/viaje.py"),
               ("datos", "pera/datos.py"), ("crud", "pera/crud.py"), ("seguimiento", "pera/seguimiento.py"),
               ("optimizador", "pera/optimizador.py"), ("reportes", "pera/reportes.py"), ("mapa", "pera/mapa.py"),
-              ("ui_crud", "pera/ui_crud.py"), ("main", "main.py")]
+              ("ui_crud", "pera/ui_crud.py"), ("gui", "pera/gui.py"), ("main", "main.py")]
 # Módulos usados con prefijo (por ejemplo seguimiento.posicion): se recrean como espacios de nombres.
 CON_PREFIJO = ["tabla", "listados", "seguimiento", "crud"]
 TERCEROS = {"streamlit", "pandas", "plotly", "folium", "streamlit_folium"}
@@ -136,9 +136,6 @@ def generar_py() -> str:
         terceros: list[str] = []
         codigo, nombres = procesar_py(base / rel, hoisted, terceros)
         nombres_por_modulo[nombre] = nombres
-        if nombre == "mapa":  # folium es opcional: la consola funciona sin él
-            codigo = ("try:\n    import folium\nexcept ImportError:  # sin folium solo falta el mapa del dashboard\n"
-                      "    folium = None\n\n\n") + codigo
         cuerpos.append(f"# {'=' * 70}\n# Módulo: {nombre}\n# {'=' * 70}\n{codigo}")
 
     # Dashboard: app.py dentro de una función, con sus imports externos al inicio.
@@ -177,10 +174,12 @@ if __name__ == "__main__":
 Universidad Popular del Cesar - Estructura de datos - Parcial 3
 Autores: {AUTORES}
 
-Programa en Python con dos formas de uso:
-  python {NOMBRE}.py              menú de consola (pregunta si cargar los datos reales o iniciar vacío)
-  streamlit run {NOMBRE}.py       dashboard web con estadísticas, histogramas, barras y mapa de Colombia (Folium)
-El dashboard necesita:  pip install -r requirements.txt   (streamlit, plotly, folium, pandas)
+Programa en Python. Al ejecutarlo se abre la ventana de la interfaz (Tkinter, no hay que instalar nada):
+  python {NOMBRE}.py                   ventana: pregunta si cargar los datos reales o iniciar vacío
+  python {NOMBRE}.py A                 ventana con los datos reales (B = sistema vacío)
+  python {NOMBRE}.py --consola         menú de consola, sin ventana
+  streamlit run {NOMBRE}.py            dashboard web opcional (necesita: pip install -r requirements.txt)
+Para ver el mapa de Colombia (Folium, se abre en el navegador):  pip install folium
 Los datos se leen y se guardan en la carpeta data/ (archivos CSV), junto a este archivo.
 Este archivo reúne los módulos del proyecto en uno solo; se genera con tools/generar_entrega.py.
 """

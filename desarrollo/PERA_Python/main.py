@@ -1,8 +1,8 @@
 """PERA - Programa Estadístico de Rutas de Automóviles.
 
-Uso:  python main.py            (pregunta A o B)
-      python main.py A          (datos reales)   |   python main.py B  (sistema vacío)
-      python main.py A <carpeta_data>
+Uso:  python main.py                     abre la ventana (pregunta si cargar los datos reales o iniciar vacío)
+      python main.py A | B [carpeta]     abre la ventana sin preguntar (A = datos reales, B = vacío)
+      python main.py --consola [A|B] [carpeta]    menú de consola, sin ventana
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pathlib import Path
 from pera import listados, seguimiento, tabla
 from pera.datos import cargar_datos, datos_vacios, exportar_identificacion, guardar_datos
 from pera.grafo import grafo_distancia, grafo_peajes, grafo_tiempo
+from pera.gui import abrir_interfaz
 from pera.listados import horas, pesos
 from pera.modelos import Datos
 from pera.optimizador import analizar
@@ -235,6 +236,12 @@ def menu(d: Datos, carpeta: Path) -> None:
 
 def main(args: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    if "--consola" in args:
+        return consola([a for a in args if a != "--consola"])
+    return abrir_interfaz(args, CARPETA_DATA)
+
+
+def consola(args: list[str]) -> int:
     modo = preguntar_modo(args)
     carpeta = Path(args[1]) if len(args) > 1 else CARPETA_DATA
 
