@@ -7,3 +7,6 @@ __pycache__/
 # preferencia local de cada persona
 **/data/favorita.txt
 mapa_pera.html
+
+# codigo modular de trabajo (no se entrega; queda solo en el equipo local)
+desarrollo/
