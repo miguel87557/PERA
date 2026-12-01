@@ -2,13 +2,13 @@
 Universidad Popular del Cesar - Estructura de datos - Parcial 3
 Autores: MJ, MG, JA
 
-Programa en Python. Al ejecutarlo se abre la ventana de la interfaz (Tkinter, no hay que instalar nada):
+Programa en Python. Al ejecutarlo se abre una ventana propia con el mapa de Folium integrado:
   python MJ-MG-JA.py                   ventana: pregunta si cargar los datos reales o iniciar vacío
   python MJ-MG-JA.py A                 ventana con los datos reales (B = sistema vacío)
+  python MJ-MG-JA.py --clasica         interfaz anterior (Tkinter, sin instalar nada)
   python MJ-MG-JA.py --consola         menú de consola, sin ventana
-  streamlit run MJ-MG-JA.py            dashboard web opcional (necesita: pip install -r requirements.txt)
-El mapa de Colombia se dibuja dentro de la ventana (no necesita internet ni navegador).
-Folium solo se usa en el dashboard web opcional (streamlit).
+  streamlit run MJ-MG-JA.py            dashboard web opcional
+La ventana necesita:  pip install -r requirements.txt   (folium y pywebview). Sin pywebview se abre en el navegador.
 Los datos se leen y se guardan en la carpeta data/ (archivos CSV), junto a este archivo.
 Este archivo reúne los módulos del proyecto en uno solo; se genera con tools/generar_entrega.py.
 """
@@ -16,6 +16,10 @@ from __future__ import annotations
 
 import csv
 import functools
+import dataclasses
+import urllib.parse
+import json
+import itertools
 import heapq
 import http.server
 import math
@@ -31,13 +35,10 @@ import types
 import webbrowser
 from collections import Counter
 from dataclasses import asdict
-from dataclasses import dataclass
 from dataclasses import dataclass, field
 from dataclasses import replace
-from datetime import datetime
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable
 from typing import Callable, TypeVar
 
 
@@ -1747,8 +1748,13 @@ try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     import tkinter.font as tkfont
-except ImportError:  # Python sin Tk: la consola sigue funcionando
+except ImportError:  # Python sin Tk: la consola y la interfaz web siguen funcionando
     tk = None
+
+_Lienzo = tk.Canvas if tk else object
+_Marco = tk.Frame if tk else object
+_Raiz = tk.Tk if tk else object
+_Combo = ttk.Combobox if tk else object
 
 
 AZUL, NARANJA = "#2a78d6", "#eb6834"
@@ -1789,7 +1795,7 @@ def _num(texto: str, etiqueta: str) -> float:
         raise ValueError(f"'{etiqueta}' debe ser un número") from None
 
 
-def _estado(activo: bool) -> str:
+def _texto_estado(activo: bool) -> str:
     return "activo" if activo else "inactivo"
 
 
@@ -2013,7 +2019,7 @@ class PestanaCiudades(PestanaCrud):
 
     def registros(self): return self.app.d.ciudades
     def clave(self, o): return o.id
-    def fila(self, o): return (o.id, o.nombre, o.departamento, f"{o.lat:.4f}", f"{o.lon:.4f}", _estado(o.activo))
+    def fila(self, o): return (o.id, o.nombre, o.departamento, f"{o.lat:.4f}", f"{o.lon:.4f}", _texto_estado(o.activo))
     def a_form(self, o): return {"id": o.id, "nombre": o.nombre, "departamento": o.departamento, "lat": f"{o.lat}", "lon": f"{o.lon}"}
 
     def construir(self, v, e):
@@ -2035,7 +2041,7 @@ class PestanaRutas(PestanaCrud):
     def opciones(self, clave): return _ids_ciudades(self.app) if clave in ("origen", "destino") else None
     def registros(self): return self.app.d.rutas
     def clave(self, o): return f"{o.origen}|{o.destino}"
-    def fila(self, o): return (o.origen, o.destino, f"{o.km:g}", horas(o.minutos), o.peajes, pesos(o.costo_peajes), _estado(o.activo))
+    def fila(self, o): return (o.origen, o.destino, f"{o.km:g}", horas(o.minutos), o.peajes, pesos(o.costo_peajes), _texto_estado(o.activo))
     def a_form(self, o): return {"origen": o.origen, "destino": o.destino, "km": f"{o.km:g}", "minutos": str(o.minutos),
                                  "peajes": str(o.peajes), "costo": str(o.costo_peajes)}
 
@@ -2058,7 +2064,7 @@ class PestanaPeajes(PestanaRutas):
     solo_modificar = True
 
     def opciones(self, clave): return None
-    def fila(self, o): return (o.origen, o.destino, o.peajes, pesos(o.costo_peajes), _estado(o.activo))
+    def fila(self, o): return (o.origen, o.destino, o.peajes, pesos(o.costo_peajes), _texto_estado(o.activo))
     def a_form(self, o): return {"origen": o.origen, "destino": o.destino, "peajes": str(o.peajes), "costo": str(o.costo_peajes)}
 
     def construir(self, v, e):
@@ -2078,7 +2084,7 @@ class PestanaCategorias(PestanaCrud):
     def opciones(self, clave): return TIPOS_PEAJE if clave == "tipo" else None
     def registros(self): return self.app.d.categorias
     def clave(self, o): return o.nombre
-    def fila(self, o): return (o.nombre, o.descripcion, o.categoria_peaje, f"{o.factor_peaje:.2f}", _estado(o.activo))
+    def fila(self, o): return (o.nombre, o.descripcion, o.categoria_peaje, f"{o.factor_peaje:.2f}", _texto_estado(o.activo))
     def a_form(self, o): return {"nombre": o.nombre, "descripcion": o.descripcion, "tipo": o.categoria_peaje, "factor": f"{o.factor_peaje}"}
 
     def construir(self, v, e):
@@ -2102,7 +2108,7 @@ class PestanaVehiculos(PestanaCrud):
 
     def registros(self): return self.app.d.vehiculos
     def clave(self, o): return o.placa
-    def fila(self, o): return (o.placa, f"{o.marca} {o.modelo}", o.anio, o.categoria, f"{o.km_por_galon:g}", o.combustible, _estado(o.activo))
+    def fila(self, o): return (o.placa, f"{o.marca} {o.modelo}", o.anio, o.categoria, f"{o.km_por_galon:g}", o.combustible, _texto_estado(o.activo))
     def a_form(self, o): return {"placa": o.placa, "marca": o.marca, "modelo": o.modelo, "anio": str(o.anio),
                                  "categoria": o.categoria, "kmgal": f"{o.km_por_galon:g}", "combustible": o.combustible}
 
@@ -2135,7 +2141,7 @@ class PestanaConductores(PestanaCrud):
 
     def fila(self, o):
         p = seguimiento.posicion(self.app.d, o)
-        return (o.id, o.nombre, o.documento, o.placa, p.texto if p.ok else "sin ubicación", o.estado, _estado(o.activo))
+        return (o.id, o.nombre, o.documento, o.placa, p.texto if p.ok else "sin ubicación", o.estado, _texto_estado(o.activo))
 
     def a_form(self, o):
         return {"id": o.id, "nombre": o.nombre, "documento": o.documento, "telefono": o.telefono, "placa": o.placa,
@@ -2163,7 +2169,7 @@ class PestanaGrupos(PestanaCrud):
 
     def registros(self): return self.app.d.grupos
     def clave(self, o): return o.id
-    def fila(self, o): return (o.id, o.nombre, o.curso, _estado(o.activo))
+    def fila(self, o): return (o.id, o.nombre, o.curso, _texto_estado(o.activo))
     def a_form(self, o): return {"id": o.id, "nombre": o.nombre, "curso": o.curso}
 
     def construir(self, v, e):
@@ -2184,7 +2190,7 @@ class PestanaInvestigadores(PestanaCrud):
     def opciones(self, clave): return [g.id for g in self.app.d.grupos] if clave == "grupo" else None
     def registros(self): return self.app.d.investigadores
     def clave(self, o): return o.id
-    def fila(self, o): return (o.id, o.nombre, o.iniciales, o.grupo, _estado(o.activo))
+    def fila(self, o): return (o.id, o.nombre, o.iniciales, o.grupo, _texto_estado(o.activo))
     def a_form(self, o): return {"id": o.id, "nombre": o.nombre, "iniciales": o.iniciales, "grupo": o.grupo}
 
     def construir(self, v, e):
@@ -2411,7 +2417,7 @@ def preparar_tema(raiz: "tk.Tk") -> None:
 
 # ===================================================================== widgets propios
 
-class Boton(tk.Canvas):
+class Boton(_Lienzo):
     """Botón redondeado. primario=True lo pinta con el color de acento."""
 
     def __init__(self, master, texto: str, comando, primario: bool = False, ancho: int | None = None, alto: int = 36,
@@ -2474,7 +2480,7 @@ class Boton(tk.Canvas):
         self._dibujar()
 
 
-class Etiqueta(tk.Canvas):
+class Etiqueta(_Lienzo):
     """Pastilla de color (chip) con texto corto."""
 
     def __init__(self, master, texto: str, color: str, fondo: str = T.TARJETA, tam: float = 11) -> None:
@@ -2486,7 +2492,7 @@ class Etiqueta(tk.Canvas):
         self.create_text(w / 2, h / 2, text=texto, fill=oscuro(color), font=f)
 
 
-class Desplazable(tk.Frame):
+class Desplazable(_Marco):
     """Contenedor con desplazamiento vertical (rueda del ratón)."""
 
     def __init__(self, master, fondo: str = T.FONDO) -> None:
@@ -2529,7 +2535,7 @@ class Desplazable(tk.Frame):
         self.lienzo.yview_moveto(0)
 
 
-class CiudadBox(ttk.Combobox):
+class CiudadBox(_Combo):
     """Lista desplegable que filtra mientras se escribe."""
 
     def __init__(self, master, **kw) -> None:
@@ -2558,7 +2564,7 @@ class CiudadBox(ttk.Combobox):
         self["values"] = self._todos
 
 
-class Segmentado(tk.Canvas):
+class Segmentado(_Lienzo):
     """Selector de una opción entre varias (como los controles segmentados de macOS)."""
 
     def __init__(self, master, opciones: list[tuple[str, int]], valor: int, comando=None, fondo: str = T.TARJETA) -> None:
@@ -2589,7 +2595,7 @@ class Segmentado(tk.Canvas):
             self.comando(self.valor)
 
 
-class Toast(tk.Canvas):
+class Toast(_Lienzo):
     """Aviso breve y redondeado en la parte superior de la ventana."""
 
     def __init__(self, master) -> None:
@@ -2642,7 +2648,7 @@ def etiqueta(master, texto: str = "", tam: float = 13, negrita: bool = False, co
 
 # ===================================================================== mapa de Colombia dibujado en la ventana
 
-class MapaCanvas(tk.Canvas):
+class MapaCanvas(_Lienzo):
     """Mapa interactivo (zoom con la rueda, arrastrar para mover, pasar el ratón para ver datos).
     Dibuja las ciudades, la red de rutas, rutas resaltadas, conductores y el vehículo de un viaje."""
 
@@ -3159,6 +3165,282 @@ class MapaCanvas(tk.Canvas):
         self.redibujar()
 
 
+# ===================================================================== análisis avanzado (funciones nuevas de la versión Python)
+# Todo se calcula sobre los mismos grafos del proyecto (lista de adyacencia + Dijkstra), sin librerías.
+
+KG_CO2_GALON = {"corriente": 8.89, "extra": 8.89, "acpm": 10.18}   # kg de CO2 por galón quemado (factores EPA)
+KG_CO2_ARBOL_ANIO = 21.0                                              # kg de CO2 que absorbe un árbol adulto en un año
+VALORES_HORA = [0, 2000, 5000, 10000, 20000, 35000, 50000, 80000, 120000, 200000, 400000, 1000000]
+
+
+def co2_kg(res: Resumen, v: Vehiculo) -> float:
+    return res.galones * KG_CO2_GALON.get(v.combustible, 8.89)
+
+
+def grafo_generalizado(d: Datos, v: Vehiculo, fav: GasolineraFavorita, valor_hora: float) -> Grafo:
+    """Peajes + combustible + el valor del tiempo (COP por hora). Con valor_hora = 0 es el grafo económico."""
+    if v.km_por_galon <= 0:
+        raise ValueError(f"El vehículo {v.placa} no tiene rendimiento km/galón")
+    precio, factor = fav.precio_galon(d, v), factor_peaje(d, v)
+    return construir_grafo(d, "Costo con tiempo (COP)",
+                           lambda r: r.costo_peajes * factor + r.km / v.km_por_galon * precio + valor_hora * r.minutos / 60.0)
+
+
+def ruta_a_tu_medida(d: Datos, o: str, t: str, v: Vehiculo, fav: GasolineraFavorita, valor_hora: float) -> Opcion:
+    cam = dijkstra(grafo_generalizado(d, v, fav, valor_hora), o, t)
+    if not cam.existe:
+        raise ValueError(f"No hay ruta entre {o} y {t}")
+    return Opcion("A tu medida", cam, evaluar(d, cam, v, fav))
+
+
+def frontera_tiempo_costo(d: Datos, o: str, t: str, v: Vehiculo, fav: GasolineraFavorita) -> list[tuple[int, Opcion]]:
+    """Rutas que no dominan unas a otras (más rápidas = más caras), con el valor de la hora desde el que conviene cada una."""
+    vistas: dict[tuple, int] = {}
+    res: list[tuple[int, Opcion]] = []
+    for vh in VALORES_HORA:
+        op = ruta_a_tu_medida(d, o, t, v, fav, vh)
+        k = tuple(op.camino.nodos)
+        if k not in vistas:
+            vistas[k] = vh
+            res.append((vh, op))
+    return res
+
+
+def distancias_desde(g: Grafo, origen: str) -> dict[str, float]:
+    """Dijkstra hacia todas las ciudades: lo que cuesta llegar desde `origen` a cada una."""
+    dist = {origen: 0.0}
+    cola = [(0.0, origen)]
+    while cola:
+        dd, u = heapq.heappop(cola)
+        if dd > dist.get(u, float("inf")):
+            continue
+        for w, peso in g.ady.get(u, []):
+            nd = dd + peso
+            if nd < dist.get(w, float("inf")):
+                dist[w] = nd
+                heapq.heappush(cola, (nd, w))
+    return dist
+
+
+def sin_tramos(d: Datos, cerrados: set) -> Datos:
+    """Copia de los datos con ciertos tramos cerrados (escenario hipotético: no toca los datos reales)."""
+    return replace(d, rutas=[replace(r, activo=False) if frozenset((r.origen, r.destino)) in cerrados else r for r in d.rutas])
+
+
+@dataclass
+class Critico:
+    tramo: tuple[str, str]
+    extra_min: float      # minutos promedio que se alargan los viajes que dependían de este tramo
+    aisladas: int         # pares de ciudades que quedarían sin conexión
+    afectados: int        # pares de ciudades cuyo trayecto cambia o se pierde
+
+
+def tramos_criticos(d: Datos) -> list[Critico]:
+    """Qué tramos duelen más si se cierran (derrumbe, protesta, mantenimiento): análisis de resiliencia de la red."""
+    ids = [c.id for c in d.ciudades if c.activo]
+    g0 = grafo_tiempo(d)
+    base = {a: distancias_desde(g0, a) for a in ids}
+    out: list[Critico] = []
+    for r in d.rutas:
+        if not r.activo:
+            continue
+        g1 = grafo_tiempo(sin_tramos(d, {frozenset((r.origen, r.destino))}))
+        nuevo = {a: distancias_desde(g1, a) for a in ids}
+        extra, n, aisl = 0.0, 0, 0
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                x0, x1 = base[a].get(b), nuevo[a].get(b)
+                if x0 is None:
+                    continue
+                if x1 is None:
+                    aisl += 1
+                elif x1 > x0 + 1e-9:
+                    extra += x1 - x0
+                    n += 1
+        out.append(Critico((r.origen, r.destino), extra / n if n else 0.0, aisl, n + aisl))
+    out.sort(key=lambda c: (-c.aisladas, -c.afectados * c.extra_min))
+    return out
+
+
+@dataclass
+class PlanParadas:
+    orden: list[str]                 # ids, empezando por el origen
+    caminos: list[Camino]            # un camino por cada tramo entre paradas
+    resumen: Resumen
+    minutos_sin_optimizar: int
+    km_sin_optimizar: float
+
+
+def _suma(partes: list[Resumen]) -> Resumen:
+    t = Resumen()
+    for p in partes:
+        t.km += p.km
+        t.minutos += p.minutos
+        t.peajes += p.peajes
+        t.costo_peajes += p.costo_peajes
+        t.galones += p.galones
+        t.costo_combustible += p.costo_combustible
+    return t
+
+
+def planificar_paradas(d: Datos, origen: str, paradas: list[str], v: Vehiculo, fav: GasolineraFavorita,
+                       volver: bool = True) -> PlanParadas:
+    """Mejor orden para visitar varias ciudades (hasta 7 se prueba todo; más, con vecino más cercano y mejora 2-opt)."""
+    if not paradas:
+        raise ValueError("Elige al menos una parada")
+    g = grafo_tiempo(d)
+    nodos = [origen] + [p for p in paradas if p != origen]
+    dist = {a: distancias_desde(g, a) for a in nodos}
+    for a in nodos:
+        for b in nodos:
+            if a != b and b not in dist[a]:
+                raise ValueError(f"No hay ruta entre {_nombre_ciudad(d, a)} y {_nombre_ciudad(d, b)}")
+
+    def total(orden: list[str]) -> float:
+        ruta = orden + ([origen] if volver else [])
+        return sum(dist[a][b] for a, b in zip(ruta, ruta[1:]))
+
+    resto = nodos[1:]
+    if len(resto) <= 7:
+        mejor = min(itertools.permutations(resto), key=lambda p: total([origen, *p]))
+        orden = [origen, *mejor]
+    else:
+        orden, libres = [origen], set(resto)
+        while libres:
+            sig = min(libres, key=lambda x: dist[orden[-1]][x])
+            orden.append(sig)
+            libres.remove(sig)
+        mejora = True
+        while mejora:
+            mejora = False
+            for i in range(1, len(orden) - 1):
+                for j in range(i + 1, len(orden)):
+                    cand = orden[:i] + orden[i:j + 1][::-1] + orden[j + 1:]
+                    if total(cand) + 1e-9 < total(orden):
+                        orden, mejora = cand, True
+    ruta = orden + ([origen] if volver else [])
+    caminos = [dijkstra(g, a, b) for a, b in zip(ruta, ruta[1:])]
+    resumen = _suma([evaluar(d, c, v, fav) for c in caminos])
+    sin = [origen] + [p for p in paradas if p != origen]
+    sin_ruta = sin + ([origen] if volver else [])
+    sin_res = _suma([evaluar(d, dijkstra(g, a, b), v, fav) for a, b in zip(sin_ruta, sin_ruta[1:])])
+    return PlanParadas(orden, caminos, resumen, sin_res.minutos, sin_res.km)
+
+
+# ===================================================================== widgets animados
+
+def animar_numero(w: "tk.Label", hasta: float, formato, ms: int = 700, desde: float = 0.0) -> None:
+    """Cuenta de `desde` a `hasta` con frenado suave (como los contadores de las apps de Apple)."""
+    ficha = object()
+    w._ficha_anim = ficha
+    t0 = time.monotonic()
+
+    def paso() -> None:
+        try:
+            if getattr(w, "_ficha_anim", None) is not ficha or not w.winfo_exists():
+                return
+            p = min(1.0, (time.monotonic() - t0) * 1000 / ms)
+            w.config(text=formato(desde + (hasta - desde) * (1 - (1 - p) ** 3)))
+            if p < 1.0:
+                w.after(16, paso)
+        except tk.TclError:
+            pass
+
+    paso()
+
+
+class Esqueleto(_Lienzo):
+    """Marcador de posición con un brillo que recorre la forma mientras se calcula (skeleton loading)."""
+
+    def __init__(self, master, alto: int = 112, lineas: tuple = (0.42, 0.7, 0.55), fondo: str = T.FONDO) -> None:
+        super().__init__(master, height=px(alto), bg=fondo, highlightthickness=0, bd=0)
+        self.lineas, self._t, self._id = lineas, 0.0, None
+        self.bind("<Configure>", lambda _e: self._dibujar())
+        self._id = self.after(33, self._tick)
+
+    def _dibujar(self) -> None:
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 20:
+            return
+        base, brillo = "#E4E7EC", "#F3F5F8"
+        rrect(self, 1, 1, w - 1, h - 1, px(12), fill=T.TARJETA, outline=T.LINEA)
+        y, alto_l = px(16), px(14)
+        for i, f in enumerate(self.lineas):
+            hh = alto_l if i != 1 else px(24)
+            rrect(self, px(18), y, px(18) + (w - px(36)) * f, y + hh, px(6), fill=base, outline="")
+            y += hh + px(12)
+        # brillo diagonal que pasa de izquierda a derecha
+        x = -px(140) + (w + px(280)) * self._t
+        for k in range(10):
+            c = mezclar(T.TARJETA, brillo, 1 - abs(k - 4.5) / 4.5)
+            self.create_rectangle(x + k * px(14), 2, x + (k + 1) * px(14), h - 2, fill=c, outline="", stipple="gray50")
+
+    def _tick(self) -> None:
+        try:
+            if not self.winfo_exists():
+                return
+            self._t = (self._t + 0.025) % 1.0
+            self._dibujar()
+            self._id = self.after(33, self._tick)
+        except tk.TclError:
+            pass
+
+    def destroy(self) -> None:
+        if self._id:
+            try:
+                self.after_cancel(self._id)
+            except tk.TclError:
+                pass
+        super().destroy()
+
+
+class Deslizador(_Lienzo):
+    """Control deslizante con teclado (flechas) y foco visible."""
+
+    def __init__(self, master, minimo: float, maximo: float, valor: float, comando, paso: float = 1, fondo: str = T.TARJETA) -> None:
+        super().__init__(master, height=px(34), bg=fondo, highlightthickness=0, bd=0, cursor="hand2", takefocus=1)
+        self.min, self.max, self.valor, self.comando, self.paso = minimo, maximo, valor, comando, paso
+        self.bind("<Configure>", lambda _e: self._dibujar())
+        self.bind("<Button-1>", self._mover)
+        self.bind("<B1-Motion>", self._mover)
+        self.bind("<Left>", lambda _e: self.poner(self.valor - self.paso))
+        self.bind("<Right>", lambda _e: self.poner(self.valor + self.paso))
+        self.bind("<FocusIn>", lambda _e: self._dibujar())
+        self.bind("<FocusOut>", lambda _e: self._dibujar())
+
+    def _mover(self, e) -> None:
+        self.focus_set()
+        w = max(1, self.winfo_width() - 2 * px(12))
+        f = max(0.0, min(1.0, (e.x - px(12)) / w))
+        self.poner(round((self.min + (self.max - self.min) * f) / self.paso) * self.paso)
+
+    def poner(self, v: float, avisar: bool = True) -> None:
+        v = max(self.min, min(self.max, v))
+        cambio = v != self.valor
+        self.valor = v
+        self._dibujar()
+        if cambio and avisar and self.comando:
+            self.comando(v)
+
+    def _dibujar(self) -> None:
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 30:
+            return
+        x0, x1, y = px(12), w - px(12), h / 2
+        f = (self.valor - self.min) / (self.max - self.min) if self.max > self.min else 0
+        xv = x0 + (x1 - x0) * f
+        rrect(self, x0, y - px(3), x1, y + px(3), px(3), fill="#E1E4EA", outline="")
+        if xv > x0 + 1:
+            rrect(self, x0, y - px(3), xv, y + px(3), px(3), fill=T.ACENTO, outline="")
+        r = px(10)
+        self.create_oval(xv - r, y - r + 2, xv + r, y + r + 2, fill=T.SOMBRA, outline="")
+        self.create_oval(xv - r, y - r, xv + r, y + r, fill="#FFFFFF", outline=T.LINEA, width=px(1.2))
+        if _tiene_foco(self):
+            self.create_oval(xv - r - 3, y - r - 3, xv + r + 3, y + r + 3, outline=T.ACENTO_OSC, width=px(2.5))
+
+
 # ===================================================================== páginas
 
 def _nombre_ciudad(d: Datos, id_: str) -> str:
@@ -3187,7 +3469,7 @@ def _fecha_hora(t: datetime) -> str:
     return f"{t.day} {_MESES[t.month - 1]}, {t.strftime('%H:%M')}"
 
 
-class PaginaViaje(tk.Frame):
+class PaginaViaje(_Marco):
     """Planificador de viajes: compara las tres rutas y permite recorrer la elegida con navegación."""
     nombre = "Viajar"
 
@@ -3624,7 +3906,7 @@ class PaginaViaje(tk.Frame):
         pass
 
 
-class PaginaConductores(tk.Frame):
+class PaginaConductores(_Marco):
     """Seguimiento de conductores: dónde está cada uno, cuánto tarda en llegar y simulación del avance."""
     nombre = "Conductores"
 
@@ -3835,7 +4117,7 @@ class PaginaConductores(tk.Frame):
             self._job = self.after(1500, self._paso_vivo)
 
 
-class PaginaMapa(tk.Frame):
+class PaginaMapa(_Marco):
     """El mapa de Colombia a pantalla completa, con capas."""
     nombre = "Mapa"
 
@@ -3908,7 +4190,7 @@ class PaginaMapa(tk.Frame):
         self.info.lift()
 
 
-class PaginaDatos(tk.Frame):
+class PaginaDatos(_Marco):
     """Altas, bajas, modificaciones y desactivación de todas las entidades (RF-02 a RF-07)."""
     nombre = "Datos"
 
@@ -3929,7 +4211,7 @@ class PaginaDatos(tk.Frame):
             p.refrescar()
 
 
-class PaginaEstadisticas(tk.Frame):
+class PaginaEstadisticas(_Marco):
     nombre = "Estadísticas"
 
     def __init__(self, app: "App", padre) -> None:
@@ -3944,7 +4226,7 @@ class PaginaEstadisticas(tk.Frame):
         self.contenido.refrescar()
 
 
-class PaginaArchivo(tk.Frame):
+class PaginaArchivo(_Marco):
     nombre = "Archivo"
 
     def __init__(self, app: "App", padre) -> None:
@@ -4006,7 +4288,7 @@ def _icono(c: "tk.Canvas", clave: str, x: float, y: float, col: str) -> None:
         c.create_line(x - 3 * k, y + 4 * k, x + 4 * k, y + 4 * k, fill=col, width=px(1.6))
 
 
-class ItemNav(tk.Canvas):
+class ItemNav(_Lienzo):
     def __init__(self, master, clave: str, texto: str, comando, atajo: str = "") -> None:
         super().__init__(master, height=px(38), bg=T.LATERAL, highlightthickness=0, bd=0, cursor="hand2", takefocus=1)
         self.clave, self.texto, self.comando, self.atajo = clave, texto, comando, atajo
@@ -4044,7 +4326,7 @@ class ItemNav(tk.Canvas):
             self.create_text(w - px(14), h / 2, text=self.atajo, anchor="e", fill="#DCE9FF" if self.activo else T.TENUE, font=F(11))
 
 
-class App(tk.Tk):
+class App(_Raiz):
     def __init__(self, datos: Datos, carpeta: Path) -> None:
         super().__init__()
         preparar_tema(self)
@@ -4319,8 +4601,8 @@ def elegir_modo() -> str | None:
     return resultado["modo"]
 
 
-def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
-    """args: [A|B] [carpeta]. Sin A o B se muestra la pantalla de bienvenida."""
+def abrir_interfaz_clasica(args: list[str], carpeta_por_defecto: Path) -> int:
+    """Ventana Tkinter (modo clásico). args: [A|B] [carpeta]. Sin A o B se muestra la pantalla de bienvenida."""
     if tk is None:
         print("Esta instalación de Python no incluye Tkinter. Usa el menú de consola:  python MJ-MG-JA.py --consola")
         return 1
@@ -4351,6 +4633,1436 @@ def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
         app.avisar("Algunas filas se omitieron:\n" + "\n".join(avisos[:10]))
     app.mainloop()
     return 0
+
+
+# ===================================================================== interfaz web (ventana de escritorio + mapa de Folium integrado)
+# La interfaz es una página moderna (HTML, CSS y JavaScript) que se muestra en una ventana propia del programa (pywebview) o, si no
+# está instalado, en el navegador. El mapa es Folium dentro de la misma ventana, controlado por la interfaz. Todo el cálculo
+# sigue siendo Python (los mismos grafos, Dijkstra y validaciones del resto del proyecto).
+
+PAGINA_WEB = r'''<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PERA</title>
+<style>:root{
+  --bg:#EEF0F4;--panel:rgba(255,255,255,.80);--sol:#FFFFFF;--sol2:#F6F7F9;--txt:#0B1220;--sub:#505A6A;--tenue:#5A6473;
+  --line:rgba(15,23,42,.09);--acc:#0A6CE8;--acc2:#0857BA;--accs:rgba(10,108,232,.10);
+  --ok:#136C35;--oks:rgba(23,128,61,.12);--warn:#9A5400;--warns:rgba(232,137,12,.14);--bad:#C5221A;--bads:rgba(217,48,37,.10);
+  --mor:#7C2FB0;--mors:rgba(124,47,176,.11);
+  --sh:0 18px 48px rgba(15,23,42,.14),0 2px 8px rgba(15,23,42,.06);--sh2:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.06);
+  --r:22px;--spring:cubic-bezier(.32,1.28,.4,1);--suave:cubic-bezier(.22,.9,.28,1);
+  --fuente:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI Variable Display","Segoe UI",Inter,"Helvetica Neue",system-ui,sans-serif;
+}
+body.osc{
+  --bg:#0A0D13;--panel:rgba(22,25,33,.76);--sol:#161921;--sol2:#1D212B;--txt:#F2F4F8;--sub:#A7B1C2;--tenue:#8E99AB;
+  --line:rgba(255,255,255,.10);--acc:#4C9AFF;--acc2:#7DB4FF;--accs:rgba(76,154,255,.16);
+  --ok:#4ADE80;--oks:rgba(74,222,128,.14);--warn:#FBB040;--warns:rgba(251,176,64,.16);--bad:#FF6B63;--bads:rgba(255,107,99,.16);
+  --mor:#C58BFF;--mors:rgba(197,139,255,.16);
+  --sh:0 18px 48px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.4);--sh2:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--fuente);background:var(--bg);color:var(--txt);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden;transition:background .4s,color .4s}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+h1,h2,h3{letter-spacing:-.022em;font-weight:700}
+.num{font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:10px}
+
+#app{display:grid;grid-template-columns:240px 1fr;height:100vh}
+/* barra lateral */
+#lateral{background:var(--panel);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 12px;z-index:30}
+.marca{display:flex;align-items:center;gap:12px;padding:4px 10px 20px}
+.marca .ico{width:42px;height:42px;border-radius:12px;background:linear-gradient(145deg,#2F8BFF,#0A5AD0);display:grid;place-items:center;box-shadow:0 6px 16px rgba(10,108,232,.35)}
+.marca b{font-size:22px;letter-spacing:-.03em;display:block;line-height:1}
+.marca small{color:var(--sub);font-size:11.5px}
+.grupo{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--tenue);padding:16px 12px 6px;text-transform:uppercase}
+.nav{display:flex;align-items:center;gap:12px;width:100%;padding:9px 12px;border-radius:11px;color:var(--txt);font-weight:550;font-size:14px;text-align:left;transition:background .2s,transform .2s var(--spring)}
+.nav svg{width:19px;height:19px;flex:none;color:var(--sub);transition:color .2s}
+.nav kbd{margin-left:auto;font:11px var(--fuente);color:var(--tenue)}
+.nav:hover{background:var(--accs)}
+.nav:active{transform:scale(.97)}
+.nav.act{background:var(--acc);color:#fff;box-shadow:0 6px 16px rgba(10,108,232,.32)}
+.nav.act svg,.nav.act kbd{color:#fff}
+.pie{margin-top:auto;padding:12px;font-size:11.5px;color:var(--tenue);line-height:1.5}
+
+/* área principal */
+#main{position:relative;overflow:hidden;min-width:0}
+#mapa{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);transition:opacity .5s}
+#mapa.oculto{opacity:0;pointer-events:none}
+#barra{position:absolute;top:16px;right:16px;display:flex;gap:10px;align-items:center;z-index:20}
+.pill{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:999px;background:var(--panel);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--sh2);border:1px solid var(--line);font-size:13px;font-weight:550;transition:box-shadow .3s,border-color .3s}
+.pill.falta{border-color:var(--warn);box-shadow:0 0 0 4px var(--warns),var(--sh2)}
+.pill select{background:var(--sol2);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-weight:600;cursor:pointer}
+.ib{width:40px;height:40px;border-radius:999px;display:grid;place-items:center;background:var(--panel);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:var(--sh2);border:1px solid var(--line);transition:transform .25s var(--spring)}
+.ib:hover{transform:scale(1.08)}.ib:active{transform:scale(.92)}
+.ib svg{width:19px;height:19px}
+.guardar{padding:9px 16px;border-radius:999px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--sh2);font-weight:650;font-size:13px;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;gap:8px;align-items:center;transition:transform .25s var(--spring)}
+.guardar:active{transform:scale(.95)}
+.guardar.mod{background:var(--acc);color:#fff;border-color:transparent}
+.guardar.mod::before{content:"";width:8px;height:8px;border-radius:50%;background:#fff;animation:late 1.6s infinite}
+@keyframes late{50%{transform:scale(.55);opacity:.6}}
+
+/* hoja flotante (estilo Uber) */
+#hoja{position:absolute;left:16px;top:16px;bottom:16px;width:432px;background:var(--panel);backdrop-filter:blur(34px) saturate(190%);-webkit-backdrop-filter:blur(34px) saturate(190%);border-radius:var(--r);box-shadow:var(--sh);border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column;z-index:10;animation:entra .5s var(--spring)}
+#hoja .scroll{overflow:auto;padding:22px 20px 28px;flex:1;scrollbar-width:thin}
+#hoja.oculto,#vista.oculto{display:none}
+#vista{position:absolute;inset:0;overflow:auto;padding:84px 36px 40px;background:var(--bg);z-index:5}
+@keyframes entra{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+.pagina{animation:entra .45s var(--suave)}
+h1{font-size:30px;line-height:1.1}
+h2{font-size:18px;margin:22px 0 10px}
+.sub{color:var(--sub);margin:6px 0 18px;font-size:14px}
+
+/* tarjetas y controles */
+.card{background:var(--sol);border-radius:18px;border:1px solid var(--line);box-shadow:var(--sh2);padding:16px}
+.card+.card{margin-top:12px}
+label.cmp{display:block;font-size:12px;font-weight:650;color:var(--sub);margin:12px 0 6px;letter-spacing:.01em}
+.inp,.sel{width:100%;padding:11px 14px;border-radius:13px;background:var(--sol2);border:1.5px solid var(--line);transition:border-color .2s,box-shadow .2s;font-size:14.5px}
+.inp:focus,.sel:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 4px var(--accs)}
+.btn{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;padding:13px 18px;border-radius:14px;font-weight:680;font-size:15px;background:var(--sol2);border:1px solid var(--line);transition:transform .25s var(--spring),filter .2s,box-shadow .2s}
+.btn:hover{filter:brightness(.97)}.btn:active{transform:scale(.97)}
+.btn.p{background:linear-gradient(180deg,#2E86F5,#0A6CE8);color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(10,108,232,.34)}
+body.osc .btn.p{background:linear-gradient(180deg,#5AA3FF,#3B86F0);color:#06142B}
+.btn.s{padding:9px 14px;font-size:13.5px;width:auto;display:inline-flex}
+.btn.bad{color:var(--bad)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.fila{display:flex;gap:10px;align-items:center}
+.fila>*{min-width:0}
+.sp{justify-content:space-between}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:680;white-space:nowrap}
+.chip.az{background:var(--accs);color:var(--acc2)}.chip.ve{background:var(--oks);color:var(--ok)}.chip.am{background:var(--warns);color:var(--warn)}.chip.mo{background:var(--mors);color:var(--mor)}.chip.ro{background:var(--bads);color:var(--bad)}.chip.gr{background:var(--sol2);color:var(--sub)}
+.aviso{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:13px;background:var(--bads);color:var(--bad);animation:entra .3s}
+.aviso.ok{background:var(--oks);color:var(--ok)}.aviso.am{background:var(--warns);color:var(--warn)}
+.seg{display:flex;background:var(--sol2);border-radius:12px;padding:3px;gap:2px;border:1px solid var(--line)}
+.seg button{flex:1;padding:8px 6px;border-radius:9px;font-weight:650;font-size:13px;color:var(--sub);transition:background .25s,color .25s,box-shadow .25s}
+.seg button.on{background:var(--sol);color:var(--txt);box-shadow:var(--sh2)}
+
+/* ciudades: combo */
+.combo{position:relative}
+.combo .lista{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--sol);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);max-height:260px;overflow:auto;z-index:50;display:none;padding:6px}
+.combo.abre .lista{display:block;animation:entra .2s}
+.combo .it{padding:9px 12px;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between}
+.combo .it small{color:var(--tenue)}
+.combo .it.on,.combo .it:hover{background:var(--accs)}
+
+/* tarjetas de ruta */
+.ruta{position:relative;border-radius:18px;background:var(--sol);border:2px solid var(--line);padding:14px 16px 14px 20px;cursor:pointer;margin-bottom:10px;box-shadow:var(--sh2);transition:transform .35s var(--spring),border-color .25s,box-shadow .25s;overflow:hidden;animation:aparece .55s var(--spring) both}
+.ruta::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--c)}
+.ruta:hover{transform:translateY(-2px)}
+.ruta.sel{border-color:var(--c);box-shadow:0 10px 28px color-mix(in srgb,var(--c) 28%,transparent)}
+.ruta .t{font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c) 62%,var(--txt))}
+.ruta .g{font-size:24px;font-weight:760;letter-spacing:-.03em}
+.ruta .p{font-size:19px;font-weight:740;letter-spacing:-.02em}
+.ruta .v{color:var(--sub);font-size:12.5px;margin-top:4px}
+@keyframes aparece{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+/* esqueletos */
+.sk{position:relative;overflow:hidden;background:var(--sol2);border-radius:10px}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.55) 50%,transparent 80%);animation:brillo 1.3s infinite}
+body.osc .sk::after{background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.08) 50%,transparent 80%)}
+@keyframes brillo{to{transform:translateX(100%)}}
+.skc{border-radius:18px;background:var(--sol);border:1px solid var(--line);padding:16px;margin-bottom:10px}
+/* línea de tiempo */
+.tl{position:relative;padding-left:30px}
+.tl .p{position:relative;padding:2px 0 16px}
+.tl .p::before{content:"";position:absolute;left:-23px;top:8px;bottom:-8px;width:3px;background:var(--line);border-radius:2px}
+.tl .p:last-child::before{display:none}
+.tl .p::after{content:"";position:absolute;left:-29px;top:4px;width:15px;height:15px;border-radius:50%;background:var(--sol);border:4px solid var(--acc)}
+.tl .p.a::after{border-color:var(--ok)}.tl .p.z::after{border-color:var(--bad);border-radius:4px}
+.tl b{font-size:14.5px}.tl span{display:block;color:var(--sub);font-size:12.5px}
+.kv{display:flex;justify-content:space-between;padding:6px 0;color:var(--sub)}
+.kv b{color:var(--txt);font-weight:650}
+.kv.t{border-top:1px solid var(--line);margin-top:6px;padding-top:12px;color:var(--txt);font-weight:700;font-size:16px}
+.rec{display:flex;gap:12px;padding:10px 0;font-size:13.2px;border-top:1px solid var(--line)}
+.rec:first-child{border:0}.rec i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 13px var(--fuente);font-style:normal}
+/* HUD de navegación sobre el mapa */
+.hud{position:absolute;z-index:15;pointer-events:none}
+.hud>*{pointer-events:auto}
+#hudArriba{top:84px;left:480px;right:auto;transition:transform .55s var(--spring),opacity .4s}
+#hudAbajo{bottom:22px;left:calc(50% + 120px);transform:translateX(-50%);width:min(620px,calc(100% - 560px));transition:transform .55s var(--spring),opacity .4s}
+.hud.fuera{opacity:0;pointer-events:none}
+#hudArriba.fuera{transform:translateY(-120%)}#hudAbajo.fuera{transform:translate(-50%,140%)}
+.hudc{background:#12141A;color:#fff;border-radius:22px;box-shadow:0 18px 44px rgba(0,0,0,.45);padding:16px 20px}
+.hudc .g{font-size:26px;font-weight:760;letter-spacing:-.03em}
+.hudc small{color:#BAC2CF;font-size:13px}
+.prog{height:8px;border-radius:4px;background:#2B303B;margin:12px 0;overflow:hidden}
+.prog>i{display:block;height:100%;background:linear-gradient(90deg,#4C9AFF,#7DD3FC);border-radius:4px;transition:width .15s linear}
+.hudb{padding:9px 16px;border-radius:12px;background:#2B303B;color:#fff;font-weight:650;font-size:13.5px;transition:transform .2s var(--spring)}
+.hudb:active{transform:scale(.94)}.hudb.p{background:#2F86F5}
+.flecha{width:46px;height:46px;border-radius:50%;background:#2F86F5;display:grid;place-items:center;flex:none}
+/* gráficos SVG */
+svg text{font-family:var(--fuente)}
+.tabla{width:100%;border-collapse:collapse;background:var(--sol);border-radius:16px;overflow:hidden;box-shadow:var(--sh2);border:1px solid var(--line)}
+.tabla th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--tenue);text-align:left;padding:12px 14px;background:var(--sol2);position:sticky;top:0}
+.tabla td{padding:11px 14px;border-top:1px solid var(--line);font-size:13.5px;transition:background .2s}
+.tabla tbody tr{animation:aparece .4s var(--suave) both}
+.tabla tbody tr:hover td{background:var(--accs)}
+.pestanas{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.pestanas button{padding:8px 16px;border-radius:999px;font-weight:650;font-size:13.5px;color:var(--sub);background:var(--sol);border:1px solid var(--line);transition:all .25s var(--spring)}
+.pestanas button.on{background:var(--acc);color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(10,108,232,.3)}
+/* kpi */
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{padding:14px 16px;border-radius:18px;background:var(--sol);border:1px solid var(--line);box-shadow:var(--sh2)}
+.kpi b{display:block;font-size:30px;font-weight:780;letter-spacing:-.035em;line-height:1.1}
+.kpi span{color:var(--sub);font-size:12.5px;font-weight:600}
+.acc{display:flex;gap:12px;align-items:center;padding:14px;border-radius:16px;background:var(--sol);border:1px solid var(--line);box-shadow:var(--sh2);width:100%;text-align:left;margin-bottom:8px;transition:transform .3s var(--spring),box-shadow .3s}
+.acc:hover{transform:translateX(4px);box-shadow:var(--sh)}
+.acc i{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--accs);color:var(--acc)}
+.acc b{display:block;font-size:14.5px}.acc small{color:var(--sub);font-size:12.5px}
+.driver{display:flex;gap:12px;padding:12px;border-radius:16px;background:var(--sol);border:2px solid var(--line);margin-bottom:8px;cursor:pointer;box-shadow:var(--sh2);transition:transform .3s var(--spring),border-color .25s}
+.driver.sel{border-color:var(--acc)}.driver.cerca{border-color:var(--ok)}
+.driver:hover{transform:translateY(-2px)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:750;flex:none}
+/* modal / paleta / toast */
+.vel{position:fixed;inset:0;background:rgba(8,12,20,.45);backdrop-filter:blur(6px);display:grid;place-items:start center;padding-top:14vh;z-index:100;animation:fundido .25s}
+.vel.centro{place-items:center;padding:0}
+@keyframes fundido{from{opacity:0}}
+.modal{width:min(560px,92vw);max-height:84vh;overflow:auto;background:var(--sol);border-radius:24px;box-shadow:var(--sh);padding:24px;animation:salta .45s var(--spring)}
+@keyframes salta{from{opacity:0;transform:translateY(24px) scale(.94)}}
+.pal{width:min(640px,92vw);background:var(--sol);border-radius:22px;box-shadow:var(--sh);overflow:hidden;animation:salta .4s var(--spring)}
+.pal input{width:100%;padding:20px 22px;font-size:18px;background:transparent;border:0;border-bottom:1px solid var(--line);outline:0}
+.pal .res{max-height:50vh;overflow:auto;padding:8px}
+.pal .it{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;cursor:pointer}
+.pal .it.on{background:var(--accs)}.pal .it small{margin-left:auto;color:var(--tenue)}
+#toasts{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center}
+.toast{background:#14171E;color:#fff;padding:12px 20px;border-radius:999px;font-weight:600;font-size:13.5px;box-shadow:var(--sh);animation:baja .5s var(--spring)}
+.toast.am{background:#8A5200}.toast.ro{background:#B3261E}
+.toast.sale{opacity:0;transform:translateY(-14px);transition:all .4s}
+@keyframes baja{from{opacity:0;transform:translateY(-30px) scale(.9)}}
+/* bienvenida */
+#bienvenida{position:fixed;inset:0;z-index:150;background:radial-gradient(1200px 700px at 20% 10%,#1E5BD6 0,transparent 60%),radial-gradient(900px 600px at 90% 90%,#0AA37F 0,transparent 55%),#0A0D13;display:grid;place-items:center;transition:opacity .7s,transform .7s var(--suave)}
+#bienvenida.fuera{opacity:0;transform:scale(1.04);pointer-events:none}
+.bien{width:min(520px,92vw);text-align:center;color:#fff;animation:entra .9s var(--spring)}
+.bien .logo{width:84px;height:84px;margin:0 auto 18px;border-radius:24px;background:linear-gradient(145deg,#3B93FF,#0A5AD0);display:grid;place-items:center;box-shadow:0 18px 44px rgba(10,108,232,.5);animation:flota 5s ease-in-out infinite}
+@keyframes flota{50%{transform:translateY(-8px)}}
+.bien h1{font-size:60px;letter-spacing:-.05em}.bien p{color:#C9D3E3;margin:8px 0 28px;font-size:16px}
+.bien .btn{margin-top:12px;padding:16px;font-size:16px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px)}
+.bien .btn.p{background:#fff;color:#0A1A33;box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.confeti{position:fixed;top:-10px;width:9px;height:14px;z-index:300;animation:cae 2.2s linear forwards;pointer-events:none}
+@keyframes cae{to{transform:translateY(110vh) rotate(720deg);opacity:.9}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media (max-width:1180px){#hoja{width:380px}#hudArriba{left:420px}}
+
+body.osc .nav.act,body.osc .nav.act svg,body.osc .nav.act kbd{color:#04112A}
+body.osc .nav.act{background:#6FB1FF}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vel .modal h1{outline:0}
+body.osc .pestanas button.on{color:#04112A;background:#6FB1FF}
+</style></head><body>
+<div id="app">
+  <aside id="lateral">
+    <div class="marca"><div class="ico"><svg viewBox="0 0 24 24" width="24" height="24"><circle cx="6" cy="18" r="2.6" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="#fff"/><path d="M6 15.4V11a3 3 0 0 1 3-3h6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></div><div><b>PERA</b><small>Rutas de Automóviles</small></div></div>
+    <nav id="nav" aria-label="Secciones"></nav>
+    <div class="pie">Universidad Popular del Cesar<br>Estructura de datos · Grafos</div>
+  </aside>
+  <main id="main">
+    <iframe id="mapa" title="Mapa de Colombia (Folium)"></iframe>
+    <div id="barra">
+      <div class="pill" id="pill"><span id="favEtq">Gasolinera favorita</span><select id="fav" aria-label="Gasolinera favorita"></select></div>
+      <button class="ib" id="paleta" title="Buscar y ejecutar comandos (Ctrl+K)" aria-label="Buscar comandos"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="ib" id="tema" title="Modo claro u oscuro" aria-label="Cambiar entre modo claro y oscuro"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>
+      <button class="guardar" id="guardar"><span>Guardado</span></button>
+    </div>
+    <section id="hoja" class="oculto"><div class="scroll"></div></section>
+    <section id="vista" class="oculto"></section>
+    <div id="hudArriba" class="hud fuera"></div><div id="hudAbajo" class="hud fuera"></div>
+  </main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<div id="bienvenida"><div class="bien"><div class="logo"><svg viewBox="0 0 24 24" width="44" height="44"><circle cx="6" cy="18" r="2.6" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="#fff"/><path d="M6 15.4V11a3 3 0 0 1 3-3h6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></div>
+<h1>PERA</h1><p>Programa Estadístico de Rutas de Automóviles<br>Universidad Popular del Cesar</p>
+<button class="btn p" id="bAuto">Cargar los datos reales de Colombia</button><button class="btn" id="bVacio">Iniciar el sistema vacío</button></div></div>
+<script>'use strict';
+/* PERA - interfaz web (se muestra en una ventana de escritorio; el mapa es Folium). */
+const $ = (s, e = document) => e.querySelector(s);
+function h(t, a, ...c) {
+  const e = document.createElement(t);
+  for (const k in a || {}) {
+    const v = a[k];
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const x of c.flat()) if (x != null && x !== false) e.append(x.nodeType ? x : document.createTextNode(x));
+  return e;
+}
+const api = (n, p = {}) => fetch('/api/' + n, { method: 'POST', body: JSON.stringify(p) }).then(r => r.json());
+const pesos = v => '$' + Math.round(v).toLocaleString('es-CO');
+const horas = m => `${Math.floor(Math.round(m) / 60)} h ${Math.round(m) % 60} min`;
+const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const fechaHora = d => `${d.getDate()} ${MES[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const guardado = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+
+const IC = {
+  inicio: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
+  viajar: '<circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.6" fill="currentColor"/><path d="M6 15.4V11a3 3 0 0 1 3-3h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  multi: '<circle cx="5" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="17" r="2.2" fill="currentColor"/><path d="M6.4 16.3l4.3-8M13.8 7.6l4 7.6" stroke="currentColor" stroke-width="1.8" fill="none"/>',
+  alcance: '<circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3"/>',
+  escenarios: '<path d="M12 3l9.5 16.5h-19z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  conductores: '<path d="M4 14l2-5.5A2 2 0 0 1 7.9 7h8.2a2 2 0 0 1 1.9 1.5L20 14v4h-2.5v-1.5h-11V18H4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="7.8" cy="14" r="1.2" fill="currentColor"/><circle cx="16.2" cy="14" r="1.2" fill="currentColor"/>',
+  mapa: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9 4v13.5M15 6.5V20" stroke="currentColor" stroke-width="1.6"/>',
+  datos: '<ellipse cx="12" cy="6" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6" fill="none" stroke="currentColor" stroke-width="1.9"/>',
+  estadisticas: '<rect x="4" y="12" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="5" width="4" height="15" rx="1" fill="currentColor"/><rect x="16" y="9" width="4" height="11" rx="1" fill="currentColor"/>',
+  archivo: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M14 3v5h5M9 13h6M9 17h6" stroke="currentColor" stroke-width="1.7" fill="none"/>',
+  luna: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
+  buscar: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  flecha: '<path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+const svg = (n, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}">${IC[n]}</svg>`;
+
+/* ---------- estado global ---------- */
+const S = { est: null, cat: null, pagina: null, osc: false, cmds: {}, listo: false, cola: [], version: 0 };
+const COLOR = { rapida: '#0A6CE8', corta: '#8E3FD0', economica: '#17A34A', medida: '#F08C0A' };
+const NOMBRE = { rapida: 'Más rápida', corta: 'Más corta', economica: 'Más económica' };
+
+function confirmar(titulo, texto, etiqueta = 'Confirmar') {
+  return new Promise(ok => {
+    const fin = v => { ov.remove(); ok(v); };
+    const ov = h('div', { class: 'vel centro', onmousedown: e => { if (e.target === ov) fin(false); } }, h('div', { class: 'modal', role: 'alertdialog', 'aria-modal': 'true', style: 'max-width:440px' },
+      h('h1', { style: 'font-size:22px' }, titulo), h('p', { class: 'sub', style: 'margin:8px 0 20px' }, texto), h('div', { class: 'fila' }, h('button', { class: 'btn', onclick: () => fin(false) }, 'Cancelar'), h('button', { class: 'btn p', onclick: () => fin(true) }, etiqueta))));
+    document.body.append(ov); ov.querySelector('.btn').focus();
+  });
+}
+function toast(msg, tipo = '') {
+  const t = h('div', { class: 'toast ' + tipo, role: 'status' }, msg);
+  $('#toasts').append(t);
+  setTimeout(() => { t.classList.add('sale'); setTimeout(() => t.remove(), 450); }, 3200);
+}
+function contar(el, hasta, fmt = v => Math.round(v).toLocaleString('es-CO'), ms = 900) {
+  const t0 = performance.now(), ficha = el._f = {};
+  const paso = ahora => {
+    if (el._f !== ficha) return;
+    const p = Math.min(1, (ahora - t0) / ms);
+    el.textContent = fmt(hasta * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
+}
+function confeti() {
+  const cs = ['#0A6CE8', '#17A34A', '#F08C0A', '#8E3FD0', '#D93025', '#14B8A6'];
+  for (let i = 0; i < 70; i++) {
+    const c = h('i', { class: 'confeti' });
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = cs[i % cs.length];
+    c.style.animationDelay = Math.random() * .7 + 's';
+    c.style.animationDuration = 1.6 + Math.random() * 1.4 + 's';
+    c.style.borderRadius = i % 3 ? '2px' : '50%';
+    document.body.append(c);
+    setTimeout(() => c.remove(), 3600);
+  }
+}
+
+/* ---------- mapa de Folium (iframe) ---------- */
+const MAPA = $('#mapa');
+function mapaEnviar(cmd, datos = {}) {
+  const m = Object.assign({ cmd }, datos);
+  if (S.listo) MAPA.contentWindow.postMessage(m, '*'); else S.cola.push(m);
+}
+function mapa(cmd, datos = {}, persistir = true) { if (persistir) S.cmds[cmd] = datos; mapaEnviar(cmd, datos); }
+function mapaCargar() {
+  S.listo = false;
+  MAPA.src = `/mapa.html?v=${S.version}&osc=${S.osc ? 1 : 0}`;
+}
+window.addEventListener('message', ev => {
+  const m = ev.data;
+  if (!m || !m.pera) return;
+  if (m.evt === 'listo') {
+    S.listo = true;
+    mapaEnviar('tema', { osc: S.osc });
+    for (const k in S.cmds) mapaEnviar(k, S.cmds[k]);
+    S.cola.splice(0).forEach(x => MAPA.contentWindow.postMessage(x, '*'));
+  } else if (m.evt === 'ciudad' && PAG && PAG.alCiudad) PAG.alCiudad(m.id);
+  else if (m.evt === 'tramo' && PAG && PAG.alTramo) PAG.alTramo(m.a, m.b);
+  else if (m.evt === 'conductor' && PAG && PAG.alConductor) PAG.alConductor(m.id);
+  else if (m.evt === 'mover' && PAG && PAG.alMover) PAG.alMover();
+});
+const ptsDe = ids => ids.map(i => { const c = S.cat.ciudades.find(x => x.id === i); return [c.lat, c.lon]; });
+const nombreDe = id => (S.cat.ciudades.find(x => x.id === id) || { nombre: id }).nombre;
+
+/* ---------- componentes ---------- */
+function combo(items, { valor, al, ph = 'Escribe una ciudad…' } = {}) {
+  let sel = valor || null;
+  const uid = 'cb' + Math.random().toString(36).slice(2, 8);
+  const el = h('div', { class: 'combo' }), inp = h('input', { class: 'inp', placeholder: ph, autocomplete: 'off', role: 'combobox', 'aria-label': ph, 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': uid }), lista = h('div', { class: 'lista', id: uid, role: 'listbox', 'aria-label': ph });
+  el.append(inp, lista);
+  const pintar = (q = '') => lista.replaceChildren(...items.filter(c => norm(c.nombre + ' ' + c.depto).includes(norm(q))).slice(0, 40)
+    .map(c => h('div', { class: 'it', role: 'option', 'aria-selected': c.id === sel ? 'true' : 'false', onmousedown: e => { e.preventDefault(); poner(c.id, true); } }, h('span', {}, c.nombre), h('small', {}, c.depto))));
+  const abre = v => { el.classList.toggle('abre', v); inp.setAttribute('aria-expanded', v ? 'true' : 'false'); };
+  function poner(id, ev) { sel = id; const c = items.find(x => x.id === id); inp.value = c ? c.nombre : ''; abre(false); if (ev && al) al(id); }
+  inp.addEventListener('focus', () => { inp.select(); pintar(''); abre(true); });
+  inp.addEventListener('input', () => { pintar(inp.value); abre(true); });
+  inp.addEventListener('blur', () => setTimeout(() => { abre(false); const c = items.find(x => x.id === sel); inp.value = c ? c.nombre : ''; }, 130));
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const q = norm(inp.value); const c = items.find(x => norm(x.nombre).includes(q)); if (c) poner(c.id, true); inp.blur(); } });
+  if (sel) poner(sel);
+  return { el, get: () => sel, set: id => poner(id, false) };
+}
+const seg = (opciones, valor, al) => {
+  const b = h('div', { class: 'seg', role: 'tablist' });
+  const pinta = v => [...b.children].forEach(x => x.classList.toggle('on', x.dataset.v === String(v)));
+  opciones.forEach(([t, v]) => b.append(h('button', { 'data-v': v, role: 'tab', onclick: () => { pinta(v); al(v); } }, t)));
+  pinta(valor);
+  return b;
+};
+const esqueleto = n => h('div', {}, ...Array.from({ length: n }, () => h('div', { class: 'skc' },
+  h('div', { class: 'sk', style: 'height:14px;width:38%;margin-bottom:12px' }), h('div', { class: 'sk', style: 'height:26px;width:70%;margin-bottom:12px' }), h('div', { class: 'sk', style: 'height:12px;width:55%' }))));
+const vehiculoSel = () => h('select', { class: 'sel', 'aria-label': 'Vehículo' }, ...S.cat.vehiculos.map(v => h('option', { value: v.placa }, `${v.placa} · ${v.marca} ${v.modelo}`)));
+const ciudadesItems = () => S.cat.ciudades.map(c => ({ id: c.id, nombre: c.nombre, depto: c.depto }));
+const aviso = (el, txt, tipo = '') => { el.replaceChildren(); if (txt) el.append(h('div', { class: 'aviso ' + tipo, role: 'alert' }, txt)); };
+
+/* ---------- páginas ---------- */
+let PAG = null;
+const PAGINAS = {};
+const ORDEN = [['inicio', 'Inicio'], ['viajar', 'Viajar'], ['multi', 'Varias paradas'], ['alcance', 'Alcance'], ['escenarios', 'Escenarios'], ['conductores', 'Conductores'], ['mapa', 'Mapa'],
+  null, ['datos', 'Datos'], ['estadisticas', 'Estadísticas'], ['archivo', 'Archivo']];
+
+/* Inicio */
+PAGINAS.inicio = {
+  mapa: true, async montar(c) {
+    const hora = new Date().getHours();
+    c.append(h('h1', {}, hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches'), h('p', { class: 'sub' }, 'Así está hoy la red vial de Colombia.'));
+    const kp = h('div', { class: 'kpis' }, ...[0, 1, 2, 3].map(() => h('div', { class: 'kpi' }, h('div', { class: 'sk', style: 'height:30px;width:60%;margin-bottom:8px' }), h('div', { class: 'sk', style: 'height:12px;width:80%' }))));
+    const crit = h('div', {}, esqueleto(2));
+    c.append(kp, h('h2', {}, 'Empieza aquí'));
+    const acciones = [['viajar', 'Planificar un viaje', 'Compara la ruta más rápida, la más corta y la más barata'], ['multi', 'Visitar varias ciudades', 'Encuentra el mejor orden de las paradas'],
+      ['alcance', '¿Hasta dónde llego?', 'Mira qué capitales alcanzas con tu tiempo o tu dinero'], ['escenarios', 'Simular un cierre vial', 'Prueba qué pasa si se bloquea un tramo']];
+    acciones.forEach(([k, t, s]) => c.append(h('button', { class: 'acc', onclick: () => ir(k) }, h('i', { html: svg(k, 22) }), h('span', {}, h('b', {}, t), h('small', {}, s)))));
+    c.append(h('h2', {}, 'Tramos más críticos'), h('p', { class: 'sub', style: 'margin-top:-4px' }, 'Si se cierran, estos son los que más afectan a la red.'), crit);
+    const [r, cr] = await Promise.all([api('resumen'), api('criticos')]);
+    await new Promise(ok => setTimeout(ok, 380));
+    const datos = [[r.ciudades, 'Capitales activas'], [r.tramos, 'Tramos de carretera'], [r.km, 'Kilómetros de red'], [r.en_ruta, 'Conductores en ruta']];
+    kp.replaceChildren(...datos.map(([v, t], i) => { const b = h('b', { class: 'num' }, '0'); contar(b, v, undefined, 900 + i * 120); return h('div', { class: 'kpi', style: `animation:aparece .55s var(--spring) ${i * 70}ms both` }, b, h('span', {}, t)); }));
+    crit.replaceChildren(...cr.slice(0, 4).map((x, i) => h('button', { class: 'acc', style: `animation:aparece .5s var(--spring) ${i * 80}ms both`, onclick: () => ir('escenarios', { cerrar: x.tramo }) },
+      h('i', { style: 'background:var(--warns);color:var(--warn)', html: svg('escenarios', 20) }),
+      h('span', {}, h('b', {}, `${nombreDe(x.tramo[0])} – ${nombreDe(x.tramo[1])}`),
+        h('small', {}, x.aisladas ? `Dejaría ${x.aisladas} pares de ciudades sin conexión` : `Alarga ${horas(x.extra_min)} en promedio ${x.afectados} trayectos`)))));
+    mapa('cerrados', { cerrados: [], criticos: cr.slice(0, 4).map(x => x.tramo) });
+    mapa('cond', { lista: (await api('conductores', {})).lista });
+    mapa('todo');
+  },
+};
+
+/* Viajar */
+PAGINAS.viajar = {
+  mapa: true, montar(c, par = {}) {
+    const E = { op: null, sel: 'rapida', grupos: {}, viaje: null, raf: 0 };
+    const o = combo(ciudadesItems(), { valor: par.origen || 'BOG', al: () => prev() }), t = combo(ciudadesItems(), { valor: par.destino || 'PEI', al: () => prev() });
+    const veh = vehiculoSel(), av = h('div'), res = h('div', { style: 'margin-top:16px' });
+    const prev = () => { mapa('pines', { origen: o.get(), destino: t.get() }); if (!E.op && o.get() && t.get()) mapa('ver', { pts: ptsDe([o.get(), t.get()]) }); };
+    this.alCiudad = id => { if (!o.get() || (o.get() && t.get() && E._t === 'd')) { o.set(id); E._t = 'o'; t.set(null); } else { t.set(id); E._t = 'd'; } prev(); res.replaceChildren(); E.op = null; };
+    this.alMover = () => mapa('seguir', { v: false }, false);
+    const intercambiar = () => { const a = o.get(), b = t.get(); o.set(b); t.set(a); prev(); };
+    c.append(h('h1', {}, 'Planifica tu viaje'), h('p', { class: 'sub' }, 'Compara la ruta más rápida, la más corta y la más económica.'),
+      h('div', { class: 'card' }, h('div', { class: 'fila' }, h('div', { style: 'flex:1' }, h('label', { class: 'cmp', style: 'margin-top:0' }, 'Origen'), o.el, h('label', { class: 'cmp' }, 'Destino'), t.el),
+        h('button', { class: 'ib', title: 'Intercambiar origen y destino', 'aria-label': 'Intercambiar origen y destino', onclick: intercambiar, html: '<svg viewBox="0 0 24 24"><path d="M8 4v16M8 4L4 8m4-4l4 4M16 20V4m0 16l-4-4m4 4l4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' })),
+        h('label', { class: 'cmp' }, 'Vehículo'), veh, h('button', { class: 'btn p', style: 'margin-top:16px', onclick: () => buscar() }, 'Buscar rutas'), av), res);
+    prev();
+    const buscar = async () => {
+      detener(); aviso(av, '');
+      if (!o.get() || !t.get()) return aviso(av, 'Faltan datos. Elige el origen y el destino de la lista.');
+      if (!S.est.favorita) { aviso(av, 'Falta la gasolinera favorita. El combustible se calcula con su precio. Elígela arriba a la derecha.', 'am'); return pedirFavorita(); }
+      res.replaceChildren(h('div', { class: 'sub', id: 'paso', style: 'margin:0 0 10px' }, 'Construyendo los tres grafos…'), esqueleto(3));
+      const pasos = ['Ejecutando Dijkstra sobre la red…', 'Comparando peajes y combustible…', 'Calculando emisiones…'];
+      pasos.forEach((p, i) => setTimeout(() => { const e = $('#paso'); if (e) e.textContent = p; }, 160 * (i + 1)));
+      const [r] = await Promise.all([api('calcular', { origen: o.get(), destino: t.get(), placa: veh.value }), new Promise(ok => setTimeout(ok, 620))]);
+      if (r.error) { res.replaceChildren(); return aviso(av, r.error); }
+      E.op = r; E.veh = veh.value; E.sel = r.sugerida; pintar(r);
+    };
+    const pintar = r => {
+      res.replaceChildren();
+      const ops = r.ops, grupos = {}, vistos = {};
+      ['rapida', 'economica', 'corta'].forEach(k => { const key = ops[k].nodos.join(); const rep = vistos[key] || (vistos[key] = k); (grupos[rep] = grupos[rep] || []).push(k); });
+      E.grupos = grupos;
+      res.append(h('h2', { style: 'margin-top:0' }, Object.keys(grupos).length > 1 ? 'Rutas disponibles' : 'Ruta recomendada'));
+      const tarj = {};
+      Object.entries(grupos).forEach(([rep, ks], i) => {
+        const x = ops[rep], titulo = ks.length === 3 ? 'Mejor opción en todo' : ks.map((k, j) => j ? NOMBRE[k].toLowerCase() : NOMBRE[k]).join(' y ');
+        const pr = h('span', { class: 'p num' }, pesos(0)), g = h('span', { class: 'g num' }, '0 h 0 min');
+        contar(pr, x.total, pesos, 800); contar(g, x.minutos, horas, 800);
+        const chips = ks.length === 1 ? [x.minutos === r.mejor.t && ['Más rápida', 'az'], x.total === r.mejor.c && ['Más barata', 've'], x.km === r.mejor.k && ['Más corta', 'mo'], x.co2 === r.mejor.co2 && ['Menos CO₂', 've']].filter(Boolean) : [];
+        const card = h('div', { class: 'ruta', style: `--c:${COLOR[rep]};animation-delay:${i * 110}ms`, tabindex: 0, role: 'button', onclick: () => elegir(rep), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(rep); } } },
+          h('div', { class: 'fila sp' }, h('span', { class: 't' }, titulo), pr), h('div', { class: 'fila sp', style: 'align-items:baseline' }, g, h('span', { class: 'v' }, `${Math.round(x.km)} km · ${x.peajes} peaje${x.peajes === 1 ? '' : 's'}`)),
+          h('div', { class: 'v' }, 'Por ' + x.nombres.join(' → ')), chips.length ? h('div', { class: 'fila', style: 'margin-top:8px;gap:6px' }, chips.map(([t, k]) => h('span', { class: 'chip ' + k }, t))) : null);
+        tarj[rep] = card; res.append(card);
+      });
+      if (Object.keys(grupos).length === 1) res.append(h('p', { class: 'sub', style: 'margin:0 0 6px;font-size:13px' }, 'Las tres rutas coinciden: es la más rápida, la más corta y la más económica.'));
+      E.tarj = tarj; E.det = h('div'); res.append(E.det);
+      elegir(E.sel in grupos ? E.sel : Object.keys(grupos).find(k => grupos[k].includes(E.sel)), true);
+    };
+    const elegir = (k, ajustar = false) => {
+      if (E.viaje) return;
+      k = Object.keys(E.grupos).find(r => E.grupos[r].includes(k)) || k; E.sel = k;
+      for (const r in E.tarj) E.tarj[r].classList.toggle('sel', r === k);
+      const rutas = Object.keys(E.grupos).filter(r => r !== k).concat([k]).map(r => ({ pts: ptsDe(E.op.ops[r].nodos), color: COLOR[r], sel: r === k, ancho: 7 }));
+      E.rutas = rutas; mapa('rutas', { rutas }); mapa('pines', { origen: o.get(), destino: t.get() });
+      if (ajustar) mapa('ver', { pts: rutas.flatMap(x => x.pts) });
+      detalle();
+    };
+    const detalle = () => {
+      const x = E.op.ops[E.sel], d = E.det; d.replaceChildren();
+      const kv = (a, b, cls = '') => h('div', { class: 'kv ' + cls }, h('span', {}, a), h('b', { class: 'num' }, b));
+      const arb = x.co2 / 21;
+      d.append(h('h2', {}, 'Costo del viaje'), h('div', { class: 'card' }, kv(`Peajes (${x.peajes})`, pesos(x.costo_peajes)), kv(`Combustible (${x.galones.toFixed(1)} gal ${E.op.combustible})`, pesos(x.costo_combustible)), kv('Total estimado', pesos(x.total), 't'),
+        h('div', { class: 'fila', style: 'margin-top:10px;gap:8px' }, h('span', { class: 'chip ve' }, `${Math.round(x.co2)} kg de CO₂`), h('span', { style: 'font-size:12.5px;color:var(--sub)' }, `Un árbol tarda ${Math.max(1, Math.round(arb))} año${Math.round(arb) > 1 ? 's' : ''} en absorberlo`))),
+        h('button', { class: 'btn p', style: 'margin-top:12px', onclick: () => iniciar() }, 'Iniciar viaje con navegación'));
+      // a tu medida
+      const vh = h('b', { class: 'num' }, pesos(0)), txt = h('div', { style: 'font-size:13.5px;margin-top:8px' }), graf = h('div');
+      const rango = h('input', { type: 'range', min: 0, max: 200000, step: 5000, value: 0, 'aria-label': 'Valor de tu hora', style: 'width:100%;accent-color:var(--acc)' });
+      let tmr = 0;
+      const act = async () => {
+        vh.textContent = pesos(+rango.value);
+        const m = await api('medida', { origen: o.get(), destino: t.get(), placa: E.veh, valor_hora: +rango.value });
+        if (m.error) return;
+        const igual = Object.keys(E.op.ops).find(k => E.op.ops[k].nodos.join() === m.op.nodos.join());
+        txt.replaceChildren(h('b', {}, horas(m.op.minutos)), ' · ', h('b', {}, pesos(m.op.total)), ` · ${Math.round(m.op.km)} km`, h('br'), h('span', { style: 'color:var(--sub)' }, `Por ${m.op.nombres.join(' → ')}${igual ? ` · es la ${NOMBRE[igual].toLowerCase()}` : ' · una ruta distinta'}`));
+        graf.replaceChildren(pareto(E.op.frontera, m.op));
+        mapa('rutas', { rutas: E.rutas.concat([{ pts: ptsDe(m.op.nodos), color: COLOR.medida, sel: true, ancho: 5 }]) });
+      };
+      rango.addEventListener('input', () => { vh.textContent = pesos(+rango.value); clearTimeout(tmr); tmr = setTimeout(act, 90); });
+      d.append(h('h2', {}, 'A tu medida'), h('div', { class: 'card' }, h('div', { class: 'fila sp' }, h('span', { style: 'font-weight:650' }, '¿Cuánto vale tu hora?'), vh), rango,
+        h('p', { style: 'font-size:12.5px;color:var(--sub);margin:4px 0 6px' }, 'Mueve el control: la ruta ideal cambia según lo que valga tu tiempo.'), txt, graf));
+      act();
+      const it = h('div', { class: 'tl' });
+      x.tramos.forEach((p, i) => it.append(h('div', { class: 'p' + (i === 0 ? ' a' : '') }, h('b', {}, p.de), h('span', {}, `${Math.round(p.km)} km · ${horas(p.min)}${p.peajes ? ` · ${p.peajes} peaje${p.peajes > 1 ? 's' : ''}` : ''}`))));
+      it.append(h('div', { class: 'p z' }, h('b', {}, x.nombres[x.nombres.length - 1])));
+      d.append(h('h2', {}, 'Itinerario'), h('div', { class: 'card' }, it));
+      d.append(h('h2', {}, 'Recomendaciones'), h('div', { class: 'card' }, E.op.alertas.map(a => {
+        const k = a.startsWith('Ahorro') ? ['ve', '$'] : /^(Viaje de|Los peajes|La categoría)/.test(a) ? ['am', '!'] : ['az', 'i'];
+        return h('div', { class: 'rec' }, h('i', { class: 'chip ' + k[0] }, k[1]), h('span', {}, a));
+      })), h('div', { style: 'height:30px' }));
+    };
+    /* navegación simulada */
+    const iniciar = () => {
+      const x = E.op.ops[E.sel], tr = x.tramos, total = tr.reduce((s, p) => s + p.min, 0);
+      E.viaje = { t: 0, total, vel: 60, pausa: false, fin: false, ini: Date.now(), ult: performance.now() };
+      mapa('rutas', { rutas: [{ pts: ptsDe(x.nodos), color: COLOR[E.sel], sel: true, ancho: 8 }] });
+      toast('Navegación iniciada');
+      const bucle = ahora => {
+        const v = E.viaje; if (!v) return;
+        const dt = (ahora - v.ult) / 1000; v.ult = ahora;
+        if (!v.pausa && !v.fin) v.t = Math.min(v.total, v.t + v.vel * dt);
+        let acum = 0, i = 0;
+        for (; i < tr.length - 1 && v.t > acum + tr[i].min; i++) acum += tr[i].min;
+        const f = tr[i].min ? Math.max(0, Math.min(1, (v.t - acum) / tr[i].min)) : 1, a = ptsDe([tr[i].a])[0], b = ptsDe([tr[i].b])[0];
+        const lat = a[0] + (b[0] - a[0]) * f, lon = a[1] + (b[1] - a[1]) * f, rumbo = Math.atan2((b[1] - a[1]) * Math.cos((a[0] + b[0]) / 2 * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI;
+        mapaEnviar('veh', { lat, lon, rumbo, seguir: !v.fin });
+        const resto = v.total - v.t, kmRest = tr.slice(i + 1).reduce((s, p) => s + p.km, 0) + tr[i].km * (1 - f);
+        if (resto <= 0.01 && !v.fin) { v.fin = true; confeti(); mapaEnviar('pulso', { lat, lon }); }
+        hud(v, tr[i], f, resto, kmRest);
+        E.raf = requestAnimationFrame(bucle);
+      };
+      E.raf = requestAnimationFrame(bucle);
+    };
+    const hud = (v, p, f, resto, kmRest) => {
+      const A = $('#hudArriba'), B = $('#hudAbajo'), llegada = new Date(Date.now() + resto * 60000), x = E.op.ops[E.sel];
+      A.classList.remove('fuera'); B.classList.remove('fuera');
+      const modo = v.fin ? 'fin' : 'nav';
+      if (E.hudModo !== modo) {            // se arma una sola vez: así los botones se pueden pulsar mientras la información se actualiza
+        E.hudModo = modo; const R = E.hr = {};
+        if (modo === 'fin') {
+          A.replaceChildren(h('div', { class: 'hudc fila', style: 'gap:16px' }, h('div', { class: 'flecha', style: 'background:#17A34A', html: '<svg viewBox="0 0 24 24" width="24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' }),
+            h('div', {}, h('div', { class: 'g' }, `¡Llegaste a ${x.nombres[x.nombres.length - 1]}!`), h('small', {}, `${Math.round(x.km)} km en ${horas(x.minutos)} · ${pesos(x.total)} en total`))));
+          B.replaceChildren(h('div', { class: 'hudc fila sp' }, h('div', {}, h('div', { class: 'g' }, 'Viaje terminado'), h('small', {}, `${pesos(x.costo_peajes)} de peajes + ${pesos(x.costo_combustible)} de combustible · ${Math.round(x.co2)} kg de CO₂`)), h('button', { class: 'hudb p', onclick: detener }, 'Cerrar')));
+        } else {
+          R.tit = h('div', { class: 'g' }); R.sub = h('small'); R.lleg = h('div', { class: 'g num' }); R.det = h('small', { class: 'num' }); R.barra = h('i', { style: 'width:0' });
+          R.pausa = h('button', { class: 'hudb', onclick: () => { if (E.viaje) E.viaje.pausa = !E.viaje.pausa; } }, 'Pausar');
+          R.vel = h('button', { class: 'hudb p', onclick: () => { const w = E.viaje; if (!w) return; const vs = [15, 60, 180, 600]; w.vel = vs[(vs.indexOf(w.vel) + 1) % vs.length]; } }, '');
+          A.replaceChildren(h('div', { class: 'hudc fila', style: 'gap:16px' }, h('div', { class: 'flecha', html: svg('flecha', 24) }), h('div', {}, R.tit, R.sub)));
+          B.replaceChildren(h('div', { class: 'hudc' }, h('div', { class: 'fila sp' }, h('div', {}, R.lleg, R.det), h('div', { class: 'fila', style: 'gap:8px' }, h('button', { class: 'hudb', onclick: detener }, 'Finalizar'), R.pausa, R.vel)), h('div', { class: 'prog' }, R.barra)));
+        }
+      }
+      if (modo === 'nav') {
+        const R = E.hr, set = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+        set(R.tit, `Siga hacia ${p.hacia}`); set(R.sub, `en ${Math.round(p.km * (1 - f))} km · saliendo de ${p.de}`);
+        set(R.lleg, 'Llegada ' + String(llegada.getHours()).padStart(2, '0') + ':' + String(llegada.getMinutes()).padStart(2, '0')); set(R.det, `${horas(resto)} · ${Math.round(kmRest)} km restantes`);
+        set(R.pausa, v.pausa ? 'Reanudar' : 'Pausar'); set(R.vel, `Velocidad ×${v.vel}`); R.barra.style.width = (v.t / v.total * 100).toFixed(1) + '%';
+      }
+    };
+    const detener = () => {
+      cancelAnimationFrame(E.raf); if (!E.viaje) return; E.viaje = null; E.hudModo = null;
+      $('#hudArriba').classList.add('fuera'); $('#hudAbajo').classList.add('fuera');
+      mapaEnviar('veh', null); mapaEnviar('pulso', null);
+      if (E.op) elegir(E.sel, true);
+    };
+    this.salir = detener;
+    if (par.buscar) setTimeout(buscar, 80);
+  },
+};
+function pareto(fr, actual) {
+  const W = 380, H = 150, P = 30, ts = fr.map(x => x.minutos), cs = fr.map(x => x.total);
+  const t0 = Math.min(...ts), t1 = Math.max(...ts, t0 + 1), c0 = Math.min(...cs), c1 = Math.max(...cs, c0 + 1);
+  const X = t => P + (t - t0) / (t1 - t0 || 1) * (W - 2 * P), Y = c => H - P - (c - c0) / (c1 - c0 || 1) * (H - 2 * P);
+  const orden = fr.slice().sort((a, b) => a.minutos - b.minutos);
+  const linea = orden.map((x, i) => (i ? 'L' : 'M') + X(x.minutos) + ' ' + Y(x.total)).join(' ');
+  const pts = orden.map(x => { const on = x.nodos.join() === actual.nodos.join(); return `<g><circle cx="${X(x.minutos)}" cy="${Y(x.total)}" r="${on ? 9 : 5.5}" fill="${on ? '#F08C0A' : 'var(--acc)'}" stroke="var(--sol)" stroke-width="2.5"><title>${horas(x.minutos)} · ${pesos(x.total)}</title></circle></g>`; }).join('');
+  return h('div', { style: 'margin-top:10px', html: `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Frontera entre tiempo y costo"><path d="M${P} ${H - P}H${W - P}M${P} ${H - P}V10" stroke="var(--line)" fill="none"/><path d="${linea}" stroke="var(--acc)" stroke-width="2" fill="none" stroke-dasharray="4 4" opacity=".6"/>${pts}<text x="${W - P}" y="${H - 8}" text-anchor="end" font-size="11" fill="var(--sub)">Más tiempo →</text><text x="${P}" y="12" font-size="11" fill="var(--sub)">Más caro ↑</text></svg><div style="font-size:11.5px;color:var(--sub)">Cada punto es una ruta que no pierde frente a otra: más rápida = más cara.</div>` });
+}
+
+/* Varias paradas */
+PAGINAS.multi = {
+  mapa: true, montar(c) {
+    const paradas = []; const o = combo(ciudadesItems(), { valor: 'BOG' }), nueva = combo(ciudadesItems(), { ph: 'Añadir parada…', al: id => { if (id && !paradas.includes(id) && id !== o.get()) { paradas.push(id); chips(); nueva.set(null); } } });
+    const veh = vehiculoSel(), lista = h('div', { class: 'fila', style: 'flex-wrap:wrap;gap:8px;margin-top:10px' }), av = h('div'), res = h('div', { style: 'margin-top:14px' });
+    let volver = true;
+    const chips = () => { lista.replaceChildren(...paradas.map((id, i) => h('span', { class: 'chip az', style: 'padding:6px 8px 6px 12px' }, `${i + 1}. ${nombreDe(id)}`, h('button', { 'aria-label': 'Quitar ' + nombreDe(id), style: 'font-size:15px;line-height:1;color:var(--acc2)', onclick: () => { paradas.splice(i, 1); chips(); } }, '×')))); mapa('numeros', { ids: paradas.map((id, i) => [id, String(i + 1)]) }); };
+    this.alCiudad = id => { if (id !== o.get() && !paradas.includes(id)) { paradas.push(id); chips(); } };
+    c.append(h('h1', {}, 'Varias paradas'), h('p', { class: 'sub' }, 'Elige las ciudades que debes visitar y PERA encuentra el mejor orden.'),
+      h('div', { class: 'card' }, h('label', { class: 'cmp', style: 'margin-top:0' }, 'Sales de'), o.el, h('label', { class: 'cmp' }, 'Paradas (también puedes tocar ciudades en el mapa)'), nueva.el, lista,
+        h('label', { class: 'cmp' }, 'Vehículo'), veh, h('label', { class: 'fila', style: 'margin:14px 0 4px;gap:10px;font-weight:600' }, h('input', { type: 'checkbox', checked: true, onchange: e => volver = e.target.checked, style: 'width:18px;height:18px;accent-color:var(--acc)' }), 'Volver al origen al terminar'),
+        h('button', { class: 'btn p', style: 'margin-top:10px', onclick: async () => {
+          aviso(av, ''); if (!S.est.favorita) { aviso(av, 'Falta la gasolinera favorita. Elígela arriba a la derecha.', 'am'); return pedirFavorita(); }
+          if (!paradas.length) return aviso(av, 'Faltan paradas. Añade al menos una ciudad.');
+          res.replaceChildren(esqueleto(2));
+          const [r] = await Promise.all([api('multiparada', { origen: o.get(), paradas, placa: veh.value, volver }), new Promise(ok => setTimeout(ok, 520))]);
+          if (r.error) { res.replaceChildren(); return aviso(av, r.error); }
+          pintar(r);
+        } }, 'Optimizar el orden'), av), res);
+    const pintar = r => {
+      res.replaceChildren();
+      const ahorro = r.minutos_sin - r.resumen.minutos;
+      const t = h('div', { class: 'tl' }); r.orden.forEach((id, i) => t.append(h('div', { class: 'p' + (i === 0 ? ' a' : '') }, h('b', {}, `${i === 0 ? 'Sales de ' : i + '. '}${nombreDe(id)}`), r.caminos[i] ? h('span', {}, `${Math.round(r.caminos[i].km)} km · ${horas(r.caminos[i].min)}`) : null)));
+      if (r.volver) t.append(h('div', { class: 'p z' }, h('b', {}, `Regresas a ${nombreDe(r.orden[0])}`)));
+      const tot = h('b', { class: 'g num', style: 'font-size:26px' }, ''); contar(tot, r.resumen.total, pesos);
+      res.append(h('h2', { style: 'margin-top:0' }, 'Orden recomendado'), h('div', { class: 'card' }, h('div', { class: 'fila sp' }, h('span', { class: 'chip ve' }, ahorro > 0 ? `Ahorras ${horas(ahorro)}` : 'Ya es el mejor orden'), tot),
+        h('div', { class: 'kv' }, h('span', {}, 'Tiempo total'), h('b', {}, horas(r.resumen.minutos))), h('div', { class: 'kv' }, h('span', {}, 'Distancia'), h('b', {}, Math.round(r.resumen.km) + ' km')),
+        h('div', { class: 'kv' }, h('span', {}, 'Peajes + combustible'), h('b', {}, `${pesos(r.resumen.costo_peajes)} + ${pesos(r.resumen.costo_combustible)}`)), h('div', { class: 'kv' }, h('span', {}, 'Emisiones'), h('b', {}, Math.round(r.co2) + ' kg de CO₂'))), h('h2', {}, 'Itinerario'), h('div', { class: 'card' }, t));
+      const rutas = r.caminos.map((x, i) => ({ pts: ptsDe(x.nodos), color: ['#0A6CE8', '#8E3FD0', '#17A34A', '#F08C0A', '#D93025', '#14B8A6', '#6366F1', '#DB2777'][i % 8], sel: true, ancho: 6, ant: false }));
+      mapa('rutas', { rutas }); mapa('numeros', { ids: r.orden.map((id, i) => [id, i === 0 ? '★' : String(i)]) }); mapa('ver', { pts: rutas.flatMap(x => x.pts) });
+    };
+    chips();
+  },
+};
+
+/* Alcance */
+PAGINAS.alcance = {
+  mapa: true, montar(c) {
+    const o = combo(ciudadesItems(), { valor: 'BOG', al: () => act() }), veh = vehiculoSel(); let modo = 'tiempo', lim = 6 * 60;
+    const lbl = h('b', { class: 'num' }), rango = h('input', { type: 'range', 'aria-label': 'Límite', style: 'width:100%;accent-color:var(--acc)' }), res = h('div', { style: 'margin-top:14px' }), vw = h('div');
+    const cfg = () => { if (modo === 'tiempo') { rango.min = 60; rango.max = 1800; rango.step = 30; if (!(lim >= 60 && lim <= 1800)) lim = 360; } else { rango.min = 20000; rango.max = 600000; rango.step = 10000; if (lim < 20000 || lim > 600000) lim = 200000; } rango.value = lim; vw.style.display = modo === 'dinero' ? '' : 'none'; };
+    const txt = () => lbl.textContent = modo === 'tiempo' ? horas(lim) : pesos(lim);
+    this.alCiudad = id => { o.set(id); act(); };
+    let tmr = 0; rango.addEventListener('input', () => { lim = +rango.value; txt(); clearTimeout(tmr); tmr = setTimeout(act, 70); });
+    c.append(h('h1', {}, '¿Hasta dónde llego?'), h('p', { class: 'sub' }, 'Mira qué capitales alcanzas desde una ciudad con tu tiempo o tu dinero.'),
+      h('div', { class: 'card' }, h('label', { class: 'cmp', style: 'margin-top:0' }, 'Desde'), o.el, h('label', { class: 'cmp' }, 'Mido por'), seg([['Tiempo', 'tiempo'], ['Dinero', 'dinero']], 'tiempo', v => { modo = v; lim = v === 'tiempo' ? 360 : 200000; cfg(); txt(); act(); }),
+        h('div', { class: 'fila sp', style: 'margin-top:16px' }, h('span', { style: 'font-weight:650' }, modo === 'tiempo' ? 'Tengo' : 'Tengo'), lbl), rango, h('div', {}, vw)), res);
+    vw.append(h('label', { class: 'cmp' }, 'Vehículo (peajes + combustible)'), veh); veh.onchange = () => act();
+    const act = async () => {
+      if (modo === 'dinero' && !S.est.favorita) { pedirFavorita(); return; }
+      const r = await api('alcance', { origen: o.get(), modo, limite: lim, placa: veh.value });
+      if (r.error) return toast(r.error, 'am');
+      const n = r.alcanzables.length, tot = r.total, num = h('b', { class: 'num', style: 'font-size:38px;letter-spacing:-.04em' }, '0'); contar(num, n, v => Math.round(v), 600);
+      const bandas = ['#17A34A', '#14B8A6', '#0A6CE8', '#8E3FD0'];
+      const est = {}; r.alcanzables.forEach(x => { const f = x.valor / lim; est[x.id] = { color: bandas[Math.min(3, Math.floor(f * 4 - 1e-9))], nota: modo === 'tiempo' ? horas(x.valor) : pesos(x.valor), r: 9 }; }); est[o.get()] = { color: '#0B1220', nota: 'Origen', r: 11 };
+      r.fuera.forEach(id => est[id] = { color: '#9AA3B2', r: 4, tenue: true });
+      mapa('ciudades', { estilos: est }); mapa('pines', { origen: o.get() }); mapa('ver', { pts: ptsDe([o.get(), ...r.alcanzables.map(x => x.id)]), pad: 70 });
+      res.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'fila', style: 'gap:12px;align-items:baseline' }, num, h('span', { style: 'color:var(--sub);font-weight:600' }, `de ${tot} capitales a tu alcance`)),
+        h('div', { class: 'fila', style: 'margin-top:8px;gap:6px;flex-wrap:wrap' }, ['¼', '½', '¾', 'Todo'].map((t, i) => h('span', { class: 'chip', style: `background:${bandas[i]}22;color:color-mix(in srgb,${bandas[i]} 55%,var(--txt))` }, '● ' + t + ' del límite')))),
+        h('h2', {}, 'Ciudades'), h('div', { class: 'card' }, r.alcanzables.sort((a, b) => a.valor - b.valor).map(x => h('div', { class: 'kv' }, h('span', {}, nombreDe(x.id)), h('b', { class: 'num' }, modo === 'tiempo' ? horas(x.valor) : pesos(x.valor))))));
+    };
+    cfg(); txt(); act();
+  },
+};
+
+/* Escenarios */
+PAGINAS.escenarios = {
+  mapa: true, montar(c, par = {}) {
+    const cerr = new Set(); if (par.cerrar) cerr.add(par.cerrar.slice().sort().join('|'));
+    const o = combo(ciudadesItems(), { valor: 'BOG', al: () => act() }), t = combo(ciudadesItems(), { valor: 'SMR', al: () => act() }), chips = h('div', { class: 'fila', style: 'flex-wrap:wrap;gap:8px;margin-top:10px' }), res = h('div', { style: 'margin-top:14px' }), crit = h('div');
+    const pares = () => [...cerr].map(k => k.split('|'));
+    this.alTramo = (a, b) => { const k = [a, b].sort().join('|'); cerr.has(k) ? cerr.delete(k) : cerr.add(k); act(); };
+    this.alCiudad = id => { if (!o.get() || (o.get() && t.get())) { o.set(id); t.set(null); } else t.set(id); act(); };
+    c.append(h('h1', {}, '¿Y si se cierra una vía?'), h('p', { class: 'sub' }, 'Toca un tramo en el mapa para cerrarlo y mira cómo cambia tu viaje. Los datos reales no se modifican.'),
+      h('div', { class: 'card' }, h('label', { class: 'cmp', style: 'margin-top:0' }, 'Origen'), o.el, h('label', { class: 'cmp' }, 'Destino'), t.el, h('div', { class: 'fila sp', style: 'margin-top:14px' }, h('b', {}, 'Tramos cerrados'), h('button', { class: 'btn s', onclick: () => { cerr.clear(); act(); } }, 'Reabrir todos')), chips), res,
+      h('h2', {}, 'Los tramos más críticos'), crit);
+    const act = async () => {
+      chips.replaceChildren(...(cerr.size ? pares().map(([a, b]) => h('span', { class: 'chip ro', style: 'padding:6px 8px 6px 12px' }, `${nombreDe(a)} – ${nombreDe(b)}`, h('button', { 'aria-label': 'Reabrir', style: 'font-size:15px;color:var(--bad)', onclick: () => { cerr.delete(a + '|' + b); act(); } }, '×'))) : [h('span', { style: 'color:var(--sub);font-size:13px' }, 'Ninguno. Toca un tramo del mapa o elige uno de la lista.')]));
+      mapa('cerrados', { cerrados: pares(), criticos: [] }); mapa('pines', { origen: o.get(), destino: t.get() });
+      if (!o.get() || !t.get()) return res.replaceChildren();
+      const r = await api('escenario', { origen: o.get(), destino: t.get(), cerrados: pares() });
+      if (r.error) { res.replaceChildren(h('div', { class: 'aviso' }, r.error)); return mapa('rutas', { rutas: [] }); }
+      const a = r.base, b = r.alterna, rutas = [{ pts: ptsDe(a.nodos), color: '#8A94A6', sel: false, ancho: 5 }];
+      let card;
+      if (!b) card = h('div', { class: 'aviso' }, 'Sin conexión. Con esos cierres no hay ninguna ruta entre estas ciudades. Reabre un tramo para recuperarla.');
+      else {
+        rutas.push({ pts: ptsDe(b.nodos), color: cerr.size ? '#F08C0A' : '#0A6CE8', sel: true, ancho: 7 });
+        const dm = b.minutos - a.minutos, dk = b.km - a.km;
+        card = h('div', { class: 'card' }, h('div', { class: 'fila sp' }, h('span', { class: 'chip ' + (dm > 0 ? 'am' : 've') }, dm > 0 ? `+${horas(dm)} por el desvío` : 'Sin desvío'), h('b', { class: 'num', style: 'font-size:22px' }, horas(b.minutos))),
+          h('div', { class: 'kv' }, h('span', {}, 'Ruta normal'), h('b', { class: 'num' }, `${horas(a.minutos)} · ${Math.round(a.km)} km`)), h('div', { class: 'kv' }, h('span', {}, 'Con los cierres'), h('b', { class: 'num' }, `${horas(b.minutos)} · ${Math.round(b.km)} km`)),
+          h('div', { class: 'kv' }, h('span', {}, 'Diferencia'), h('b', { class: 'num' }, `${dk >= 0 ? '+' : ''}${Math.round(dk)} km`)), h('p', { style: 'font-size:12.5px;color:var(--sub);margin-top:8px' }, 'Por ' + b.nombres.join(' → ')));
+      }
+      res.replaceChildren(card); mapa('rutas', { rutas }); mapa('ver', { pts: rutas.flatMap(x => x.pts) });
+    };
+    api('criticos').then(cr => crit.replaceChildren(...cr.slice(0, 6).map((x, i) => h('button', { class: 'acc', style: `animation:aparece .5s var(--spring) ${i * 60}ms both`, onclick: () => { cerr.add(x.tramo.slice().sort().join('|')); act(); } },
+      h('i', { style: 'background:var(--warns);color:var(--warn)', html: svg('escenarios', 20) }), h('span', {}, h('b', {}, `${nombreDe(x.tramo[0])} – ${nombreDe(x.tramo[1])}`), h('small', {}, x.aisladas ? `Aísla ${x.aisladas} pares de ciudades` : `+${horas(x.extra_min)} en ${x.afectados} trayectos`))))));
+    act();
+  },
+};
+
+/* Conductores */
+PAGINAS.conductores = {
+  mapa: true, montar(c) {
+    let sel = null, corre = false, paso = 30, lista = [], tm = 0;
+    const d = combo(ciudadesItems(), { al: () => act() }), cont = h('div', { style: 'margin-top:12px' }), reloj = h('b', { class: 'num', style: 'color:var(--acc)' }), reg = h('div');
+    this.alCiudad = id => { d.set(id); act(); }; this.alConductor = id => { sel = sel === id ? null : id; act(false); };
+    c.append(h('h1', {}, 'Conductores'), h('p', { class: 'sub' }, 'Mira dónde está cada conductor y cuándo llegaría a una ciudad.'),
+      h('div', { class: 'card' }, h('label', { class: 'cmp', style: 'margin-top:0' }, '¿A qué ciudad necesitas un conductor?'), d.el, h('div', { class: 'fila', style: 'margin-top:12px' }, h('button', { class: 'btn p', onclick: () => act() }, 'Buscar conductor más cercano'), h('button', { class: 'btn s', onclick: () => { d.set(null); sel = null; act(); } }, 'Limpiar'))),
+      h('div', { class: 'card' }, h('div', { class: 'fila sp' }, h('b', {}, 'Hora simulada'), reloj), h('label', { class: 'cmp' }, 'Minutos que avanza cada paso'), seg([['15', 15], ['30', 30], ['60', 60], ['120', 120], ['240', 240]], 30, v => paso = v),
+        h('div', { class: 'fila', style: 'margin-top:12px' }, h('button', { class: 'btn p', id: 'play', onclick: () => alterna() }, '▶  Simular en vivo'), h('button', { class: 'btn s', onclick: () => avanza() }, 'Avanzar un paso')), reg), h('h2', {}, 'En la carretera'), cont);
+    const alterna = () => { corre = !corre; $('#play').textContent = corre ? '⏸  Pausar' : '▶  Simular en vivo'; clearInterval(tm); if (corre) tm = setInterval(avanza, 1500); };
+    this.salir = () => clearInterval(tm);
+    const avanza = async () => {
+      const r = await api('simular', { minutos: paso }); S.est.modificado = true; barra();
+      if (r.eventos.length) { r.eventos.forEach(e => toast('✓ ' + e)); reg.replaceChildren(...r.eventos.map(e => h('div', { class: 'aviso ok' }, '✓ ' + e))); }
+      act(false);
+    };
+    const act = async (ajustar = true) => {
+      const r = await api('conductores', { destino: d.get() }); lista = r.lista; reloj.textContent = fechaHora(new Date(r.ahora));
+      cont.replaceChildren(...(lista.length ? lista.map((x, i) => tarjeta(x, i)) : [h('p', { class: 'sub' }, 'No hay conductores activos. Agrégalos en Datos.')]));
+      const objetivo = sel || (lista.find(x => x.cercano) || {}).id; const x = lista.find(y => y.id === objetivo);
+      mapa('cond', { lista, sel: objetivo }); mapa('pines', { destino: d.get() });
+      const rutas = x && x.eta && x.eta.ok ? [{ pts: [[x.lat, x.lon], ...ptsDe(x.eta.ruta)], color: '#0A6CE8', sel: true, ancho: 7 }] : []; mapa('rutas', { rutas });
+      if (ajustar) rutas.length ? mapa('ver', { pts: rutas[0].pts }) : mapa('todo');
+    };
+    const tarjeta = (x, i) => {
+      const col = { en_ruta: 'az', disponible: 've', descanso: 'gr' }[x.estado], txt = { en_ruta: 'En ruta', disponible: 'Disponible', descanso: 'Descansando' }[x.estado];
+      return h('div', { class: 'driver' + (x.id === sel ? ' sel' : '') + (x.cercano ? ' cerca' : ''), style: `animation:aparece .5s var(--spring) ${i * 50}ms both`, tabindex: 0, role: 'button', onclick: () => { sel = sel === x.id ? null : x.id; act(false); }, onkeydown: e => { if (e.key === 'Enter') { sel = x.id; act(false); } } },
+        h('div', { class: 'av chip ' + col, style: 'font-size:15px' }, x.nombre.split(' ').slice(0, 2).map(p => p[0]).join('')),
+        h('div', { style: 'flex:1;min-width:0' }, h('b', {}, x.nombre), h('div', { style: 'color:var(--sub);font-size:12.5px' }, `${x.placa} · ${x.vehiculo}`), h('div', { style: 'font-size:13px;margin-top:2px' }, x.texto),
+          h('div', { class: 'fila', style: 'gap:6px;margin-top:6px' }, h('span', { class: 'chip ' + col }, txt), x.cercano ? h('span', { class: 'chip ve' }, 'Más cercano') : null)),
+        x.eta ? (x.eta.ok ? h('div', { style: 'text-align:right' }, h('b', { class: 'num', style: 'font-size:16px' }, horas(x.eta.min)), h('div', { style: 'color:var(--sub);font-size:12px' }, 'llega ' + fechaHora(new Date(x.eta.llegada))), h('div', { style: 'color:var(--sub);font-size:12px' }, Math.round(x.eta.km) + ' km')) : h('div', { style: 'color:var(--bad);font-size:12px;max-width:110px' }, x.eta.error)) : null);
+    };
+    act();
+  },
+};
+
+/* Mapa */
+PAGINAS.mapa = {
+  mapa: true, pantalla: true, montar(c) {
+    const capas = { red: true, ciudades: true, conductores: true }, info = h('div');
+    this.alCiudad = async id => { const r = await api('ciudad', { id }); info.replaceChildren(h('div', { class: 'card' }, h('b', { style: 'font-size:18px' }, r.nombre), h('div', { style: 'color:var(--sub)' }, `${r.depto} · ${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}`), h('div', { style: 'margin-top:10px;font-weight:650' }, `${r.tramos.length} tramos conectados`), r.tramos.slice(0, 7).map(t => h('div', { class: 'kv' }, h('span', {}, t.otro), h('b', { class: 'num' }, `${Math.round(t.km)} km · ${horas(t.min)}`))))); };
+    this.alConductor = id => { const x = S.cond && S.cond.find(y => y.id === id); if (x) info.replaceChildren(h('div', { class: 'card' }, h('b', { style: 'font-size:18px' }, x.nombre), h('div', { style: 'color:var(--sub)' }, `${x.placa} · ${x.estado}`), h('div', { style: 'margin-top:8px' }, x.texto))); };
+    c.append(h('h1', {}, 'Mapa de Colombia'), h('p', { class: 'sub' }, 'Red vial, capitales y conductores sobre Folium. Toca una ciudad o un conductor.'),
+      h('div', { class: 'card' }, [['red', 'Red de carreteras'], ['ciudades', 'Capitales'], ['conductores', 'Conductores']].map(([k, t]) => h('label', { class: 'fila', style: 'padding:6px 0;font-weight:600' }, h('input', { type: 'checkbox', checked: true, style: 'width:18px;height:18px;accent-color:var(--acc)', onchange: e => { capas[k] = e.target.checked; mapa('capas', capas); } }), t))),
+      h('div', { style: 'height:12px' }), info, h('div', { class: 'card', style: 'margin-top:12px' }, h('b', {}, 'Leyenda'), h('div', { class: 'fila', style: 'gap:8px;margin-top:8px;flex-wrap:wrap' }, h('span', { class: 'chip az' }, '● En ruta'), h('span', { class: 'chip ve' }, '● Disponible'), h('span', { class: 'chip gr' }, '● Descansando'))));
+    api('conductores', {}).then(r => { S.cond = r.lista; mapa('cond', { lista: r.lista }); }); mapa('todo');
+  },
+};
+
+/* Datos (altas, bajas, ediciones, desactivación) */
+PAGINAS.datos = {
+  mapa: false, async montar(c) {
+    const ents = [['ciudades', 'Ciudades'], ['rutas', 'Rutas'], ['categorias', 'Categorías'], ['vehiculos', 'Vehículos'], ['conductores', 'Conductores'], ['grupos', 'Grupos'], ['investigadores', 'Investigadores']];
+    let actual = guardado('pera_ent') || 'ciudades'; const pest = h('div', { class: 'pestanas', role: 'tablist' }), cuerpo = h('div'), buscar = h('input', { class: 'inp', placeholder: 'Buscar…', style: 'max-width:280px', 'aria-label': 'Buscar en la tabla' });
+    c.append(h('h1', {}, 'Datos'), h('p', { class: 'sub' }, 'Crea, edita, desactiva o elimina registros. Desactivar conserva el registro; eliminar solo se permite si nada depende de él.'), pest, h('div', { class: 'fila sp', style: 'margin-bottom:12px' }, buscar, h('button', { class: 'btn p s', id: 'nuevo' }, '+ Nuevo registro')), cuerpo);
+    const pintaPest = () => pest.replaceChildren(...ents.map(([k, t]) => h('button', { class: k === actual ? 'on' : '', role: 'tab', onclick: () => { actual = k; guardado('pera_ent', k); pintaPest(); cargar(); } }, t)));
+    let datos = null;
+    const tabla = () => {
+      const q = norm(buscar.value), filas = datos.filas.filter(f => !q || norm(Object.values(f).join(' ')).includes(q));
+      if (!filas.length) return cuerpo.replaceChildren(h('div', { class: 'card', style: 'text-align:center;padding:40px' }, h('b', { style: 'font-size:17px' }, q ? 'Sin resultados' : 'Aún no hay registros'), h('p', { class: 'sub', style: 'margin:6px 0 0' }, q ? 'Prueba con otra búsqueda.' : 'Pulsa «Nuevo registro» para crear el primero.')));
+      cuerpo.replaceChildren(h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, datos.campos.map(x => h('th', {}, x.etq)), h('th', {}, 'Estado'), h('th', {}, h('span', { class: 'vh' }, 'Acciones')))),
+        h('tbody', {}, filas.map((f, i) => h('tr', { style: `animation-delay:${Math.min(i, 14) * 25}ms` }, datos.campos.map(x => h('td', { class: typeof f[x.k] === 'number' ? 'num' : '' }, String(f[x.k] ?? ''))),
+          h('td', {}, h('span', { class: 'chip ' + (f.activo ? 've' : 'gr') }, f.activo ? 'activo' : 'inactivo')),
+          h('td', { style: 'white-space:nowrap;text-align:right' }, h('button', { class: 'btn s', onclick: () => form(f) }, 'Editar'), ' ', h('button', { class: 'btn s', onclick: () => accion('estado', f) }, f.activo ? 'Desactivar' : 'Reactivar'), ' ', h('button', { class: 'btn s bad', onclick: () => accion('eliminar', f) }, 'Eliminar')))))));
+    };
+    const accion = async (a, f) => {
+      if (a === 'eliminar' && !(await confirmar('¿Eliminar este registro?', 'Se borra para siempre. Si solo quieres sacarlo de uso, desactívalo.', 'Eliminar'))) return;
+      const r = await api('entidad_' + a, { nombre: actual, clave: datos.clave.map(k => f[k]), activo: !f.activo });
+      if (r.error) return toast(r.error, 'ro'); toast(a === 'eliminar' ? 'Registro eliminado' : f.activo ? 'Registro desactivado' : 'Registro reactivado'); await cambio(); cargar();
+    };
+    const form = f => {
+      const nuevo = !f, v = {}, av = h('div'), campos = datos.campos.map(x => {
+        const val = f ? f[x.k] : (x.def ?? ''), ro = f && datos.clave.includes(x.k);
+        const inp = x.opciones ? h('select', { class: 'sel', disabled: ro }, ...(x.vacio ? [h('option', { value: '' }, '—')] : []), ...x.opciones.map(op => h('option', { value: op[0], selected: String(op[0]) === String(val) }, op[1]))) : h('input', { class: 'inp', value: val, disabled: ro, type: 'text', inputmode: x.tipo === 'num' ? 'decimal' : 'text' });
+        v[x.k] = inp; return h('div', {}, h('label', { class: 'cmp' }, x.etq), inp);
+      });
+      const cerrar = () => ov.remove();
+      const ov = h('div', { class: 'vel centro', onmousedown: e => { if (e.target === ov) cerrar(); } }, h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' }, h('h1', { style: 'font-size:24px' }, nuevo ? 'Nuevo registro' : 'Editar registro'), h('div', { class: 'grid2' }, campos), av,
+        h('div', { class: 'fila', style: 'margin-top:18px' }, h('button', { class: 'btn', onclick: cerrar }, 'Cancelar'), h('button', { class: 'btn p', onclick: async () => {
+          const valores = {}; for (const k in v) valores[k] = v[k].value;
+          const r = await api('entidad_guardar', { nombre: actual, valores, nuevo }); if (r.error) return aviso(av, r.error);
+          cerrar(); toast(nuevo ? 'Registro creado' : 'Cambios guardados'); await cambio(); cargar(); } }, nuevo ? 'Crear' : 'Guardar cambios'))));
+      document.body.append(ov); const p = ov.querySelector('input,select:not([disabled])'); if (p) p.focus();
+    };
+    const cargar = async () => { cuerpo.replaceChildren(h('div', { class: 'sk', style: 'height:280px;border-radius:16px' })); datos = await api('entidad_listar', { nombre: actual }); tabla(); };
+    $('#nuevo').onclick = () => form(null); buscar.oninput = () => datos && tabla(); pintaPest(); cargar();
+  },
+};
+
+/* Estadísticas */
+PAGINAS.estadisticas = {
+  mapa: false, async montar(c) {
+    c.append(h('h1', {}, 'Estadísticas'), h('p', { class: 'sub' }, 'Registros activos · desviación estándar muestral (n − 1) · cuartiles por interpolación lineal.'), h('div', { class: 'sk', style: 'height:340px;border-radius:16px' }));
+    const e = await api('estadisticas'); c.lastChild.remove();
+    const f = (x, dec = 1) => x == null ? '—' : Number(x).toLocaleString('es-CO', { maximumFractionDigits: dec, minimumFractionDigits: 0 });
+    const cols = ['Variable', 'n', 'Mín', 'Q1', 'Mediana', 'Media', 'Q3', 'Máx', 'Desv.', 'CV %', 'Moda'];
+    c.append(h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, cols.map(x => h('th', {}, x)))), h('tbody', {}, e.tabla.map((r, i) => h('tr', { style: `animation-delay:${i * 30}ms` }, cols.map((k, j) => h('td', { class: j ? 'num' : '', style: j ? 'text-align:right' : 'font-weight:600' }, j ? f(r[k], 2) : r[k])))))));
+    const hist = h('div', { class: 'card' }), barr = h('div', { class: 'card' }); let nint = 5, hv = Math.max(0, e.variables.findIndex(v => v.valores.length)), bv = Object.keys(e.categorias)[0];
+    const dib = () => {
+      const v = e.variables[hv], vals = v.valores; let html = '<p class="sub">Sin datos para esta variable.</p>';
+      if (vals.length) {
+        const mn = Math.min(...vals), mx = Math.max(...vals), w = (mx - mn) / nint || 1, bins = Array(nint).fill(0); vals.forEach(x => bins[Math.min(nint - 1, Math.floor((x - mn) / w))]++);
+        const M = Math.max(...bins), W = 520, H = 220; html = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Histograma de ${v.nombre}">${bins.map((n, i) => { const bw = (W - 60) / nint, x = 40 + i * bw, hh = (H - 50) * n / M, y = H - 30 - hh; return `<rect x="${x + 4}" y="${y}" width="${bw - 8}" height="${hh}" rx="8" fill="var(--acc)" opacity=".9"><animate attributeName="height" from="0" to="${hh}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 30}" to="${y}" dur=".6s" fill="freeze"/></rect><text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--txt)">${n}</text><text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="var(--sub)">${f(mn + i * w, 0)}–${f(mn + (i + 1) * w, 0)}</text>`; }).join('')}</svg>`; }
+      const sel = h('select', { class: 'sel', 'aria-label': 'Variable', onchange: ev => { hv = +ev.target.value; dib(); } }, ...e.variables.map((x, i) => h('option', { value: i, selected: i === hv }, x.nombre)));
+      hist.replaceChildren(h('div', { class: 'fila sp' }, h('b', { style: 'font-size:16px' }, 'Histograma'), h('div', { class: 'fila' }, sel, h('input', { class: 'inp', type: 'number', min: 3, max: 10, value: nint, style: 'width:70px', 'aria-label': 'Intervalos', onchange: ev => { nint = Math.max(3, Math.min(10, +ev.target.value || 5)); dib(); } }))), h('div', { html }));
+      const cats = e.categorias[bv], cnt = {}; cats.forEach(x => cnt[x] = (cnt[x] || 0) + 1); const ks = Object.keys(cnt), M2 = Math.max(1, ...Object.values(cnt)), W = 520, H = 220;
+      const sel2 = h('select', { class: 'sel', 'aria-label': 'Variable categórica', onchange: ev => { bv = ev.target.value; dib(); } }, ...Object.keys(e.categorias).map(k => h('option', { value: k, selected: k === bv }, k)));
+      barr.replaceChildren(h('div', { class: 'fila sp' }, h('b', { style: 'font-size:16px' }, 'Diagrama de barras'), sel2), h('div', { html: `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Diagrama de barras">${ks.map((k, i) => { const bw = (W - 60) / ks.length, x = 40 + i * bw, hh = (H - 60) * cnt[k] / M2, y = H - 30 - hh; return `<rect x="${x + 6}" y="${y}" width="${bw - 12}" height="${hh}" rx="8" fill="#E8890C"><animate attributeName="height" from="0" to="${hh}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 30}" to="${y}" dur=".6s" fill="freeze"/></rect><text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--txt)">${cnt[k]} (${Math.round(100 * cnt[k] / cats.length)}%)</text><text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="var(--sub)">${k}</text>`; }).join('')}</svg>` }));
+    };
+    c.append(h('div', { class: 'grid2', style: 'margin-top:18px;gap:16px' }, hist, barr)); dib();
+  },
+};
+
+/* Archivo */
+PAGINAS.archivo = {
+  mapa: false, montar(c) {
+    const acc = [['Guardar los datos', 'Escribe los ocho archivos CSV en la carpeta de datos.', async () => { await guardar(); }, true], ['Volver a cargar', 'Lee otra vez los CSV de la carpeta y reemplaza lo que ves.', async () => { const r = await api('cargar'); if (r.error) return toast(r.error, 'ro'); await cambio(true); toast('Datos cargados'); }, false],
+      ['Iniciar el sistema vacío', 'Descarta lo que hay en pantalla (los archivos no se borran).', async () => { if (!(await confirmar('¿Empezar con el sistema vacío?', 'Los datos en pantalla se descartan. Los archivos no se borran.', 'Vaciar'))) return; await api('vaciar'); await cambio(true); toast('Sistema vacío'); }, false],
+      ['Exportar identificación', 'Crea el archivo de texto con los datos de los investigadores.', async () => { const r = await api('exportar'); toast(r.error || 'Guardado: ' + r.ruta, r.error ? 'ro' : ''); }, false]];
+    c.append(h('h1', {}, 'Archivo'), h('p', { class: 'sub' }, 'Carpeta de datos: ' + S.est.carpeta), h('div', { class: 'grid2', style: 'max-width:820px;gap:14px' }, acc.map(([t, s, f, p], i) => h('div', { class: 'card', style: `animation:aparece .5s var(--spring) ${i * 80}ms both` }, h('b', { style: 'font-size:16px' }, t), h('p', { class: 'sub', style: 'margin:4px 0 14px' }, s), h('button', { class: 'btn s' + (p ? ' p' : ''), onclick: f }, t.split(' ')[0])))),
+      h('p', { class: 'sub', style: 'margin-top:26px' }, 'PERA · Programa Estadístico de Rutas de Automóviles · Universidad Popular del Cesar'));
+  },
+};
+
+/* ---------- navegación y marco ---------- */
+function ir(clave, par) {
+  if (PAG && PAG.salir) PAG.salir();
+  PAG = {}; S.pagina = clave; S.cmds = {};
+  mapaEnviar('limpiar'); $('#hudArriba').classList.add('fuera'); $('#hudAbajo').classList.add('fuera');
+  document.querySelectorAll('.nav').forEach(n => n.classList.toggle('act', n.dataset.k === clave));
+  const def = PAGINAS[clave], hoja = $('#hoja'), vista = $('#vista'), cont = def.mapa ? $('.scroll', hoja) : vista;
+  hoja.classList.toggle('oculto', !def.mapa); vista.classList.toggle('oculto', def.mapa); MAPA.classList.toggle('oculto', !def.mapa);
+  cont.replaceChildren(); cont.scrollTop = 0; const pag = h('div', { class: 'pagina' }); cont.append(pag);
+  PAG = Object.assign({}, def); def.montar.call(PAG, pag, par || {});
+  history.replaceState(null, '', '#' + clave);
+}
+function barra() {
+  const g = $('#guardar'); g.classList.toggle('mod', !!S.est.modificado); g.lastChild.textContent = S.est.modificado ? 'Guardar cambios' : 'Guardado';
+  const sel = $('#fav'), falta = !S.est.favorita; $('#pill').classList.toggle('falta', falta); $('#favEtq').textContent = falta ? 'Elige gasolinera favorita' : 'Gasolinera favorita';
+  if (!sel.options.length || sel.dataset.n !== String(S.est.gasolineras.length)) { sel.replaceChildren(h('option', { value: '' }, 'Elegir…'), ...S.est.gasolineras.map(m => h('option', { value: m }, m))); sel.dataset.n = S.est.gasolineras.length; }
+  sel.value = S.est.favorita || '';
+}
+function pedirFavorita() { toast('Elige tu gasolinera favorita para calcular el combustible', 'am'); const s = $('#fav'); s.focus(); try { s.showPicker && s.showPicker(); } catch (e) { /* no disponible */ } }
+async function refrescarEstado() { S.est = await api('estado'); S.cat = await api('catalogo'); barra(); }
+async function cambio(recargarMapa = true) { await refrescarEstado(); if (recargarMapa) { S.version++; mapaCargar(); } }
+async function guardar() { const r = await api('guardar'); if (r.error) return toast(r.error, 'ro'); S.est.modificado = false; barra(); toast('Datos guardados'); }
+function tema(osc) { S.osc = osc; document.body.classList.toggle('osc', osc); guardado('pera_osc', osc ? '1' : '0'); mapa('tema', { osc }); }
+
+/* paleta de comandos (Ctrl/⌘ + K) */
+function paleta() {
+  if ($('.pal')) return;
+  const acciones = ORDEN.filter(Boolean).map(([k, t]) => ({ t: 'Ir a ' + t, s: 'Sección', f: () => ir(k), i: svg(k, 18) })).concat([{ t: 'Guardar los datos', s: 'Acción', f: guardar, i: svg('archivo', 18) }, { t: 'Cambiar entre modo claro y oscuro', s: 'Acción', f: () => tema(!S.osc), i: svg('luna', 18) }]);
+  S.cat.ciudades.forEach(c => acciones.push({ t: 'Ver ' + c.nombre + ' en el mapa', s: c.depto, f: () => { ir('mapa'); setTimeout(() => mapa('ver', { pts: [[c.lat, c.lon]], zoom: 9 }, false), 300); }, i: svg('mapa', 18) }));
+  const inp = h('input', { placeholder: 'Escribe un comando o «Bogotá a Cali»…', 'aria-label': 'Buscar comando', autocomplete: 'off' }), res = h('div', { class: 'res', role: 'listbox' });
+  let items = [], on = 0;
+  const cerrar = () => ov.remove();
+  const resolver = nm => { const q = norm(nm).trim(); return S.cat.ciudades.find(c => norm(c.nombre) === q) || S.cat.ciudades.find(c => norm(c.nombre).startsWith(q) && q.length > 2) || S.cat.ciudades.find(c => norm(c.nombre).includes(q) && q.length > 2); };
+  const pinta = () => {
+    const q = norm(inp.value).trim(); items = [];
+    const m = inp.value.split(/\s+(?:a|hasta|->|→|-)\s+/i);
+    if (m.length === 2) { const a = resolver(m[0]), b = resolver(m[1]); if (a && b) items.push({ t: `Ruta de ${a.nombre} a ${b.nombre}`, s: 'Calcular viaje', f: () => ir('viajar', { origen: a.id, destino: b.id, buscar: true }), i: svg('viajar', 18) }); }
+    items = items.concat(acciones.filter(a => !q || norm(a.t).includes(q)).slice(0, 9)); on = 0;
+    res.replaceChildren(...items.map((x, i) => h('div', { class: 'it' + (i === on ? ' on' : ''), role: 'option', onmousemove: () => { on = i; marca(); }, onclick: () => { cerrar(); x.f(); } }, h('span', { html: x.i }), x.t, h('small', {}, x.s))));
+  };
+  const marca = () => [...res.children].forEach((e, i) => e.classList.toggle('on', i === on));
+  inp.addEventListener('input', pinta);
+  inp.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); else if (e.key === 'ArrowDown') { on = Math.min(items.length - 1, on + 1); marca(); e.preventDefault(); } else if (e.key === 'ArrowUp') { on = Math.max(0, on - 1); marca(); e.preventDefault(); } else if (e.key === 'Enter' && items[on]) { cerrar(); items[on].f(); } });
+  const ov = h('div', { class: 'vel', onmousedown: e => { if (e.target === ov) cerrar(); } }, h('div', { class: 'pal', role: 'dialog', 'aria-modal': 'true' }, inp, res));
+  document.body.append(ov); inp.focus(); pinta();
+}
+
+function paginaInicial() { const k = (location.hash || '#inicio').slice(1); return k in PAGINAS ? k : 'inicio'; }
+async function arrancar(modo) {
+  const r = await api('iniciar', { modo }); if (r.error) return toast(r.error, 'ro');
+  await refrescarEstado(); $('#bienvenida').classList.add('fuera'); setTimeout(() => $('#bienvenida').remove(), 800); mapaCargar();
+  ir(paginaInicial()); toast(modo === 'A' ? 'Datos reales cargados' : 'Sistema vacío: agrega datos en la sección Datos');
+}
+(async function () {
+  S.osc = guardado('pera_osc') === '1' || (guardado('pera_osc') == null && matchMedia('(prefers-color-scheme: dark)').matches); document.body.classList.toggle('osc', S.osc);
+  const nav = $('#nav'); let n = 0;
+  ORDEN.forEach(x => { if (!x) return nav.append(h('div', { class: 'grupo' }, 'Gestión')); n++; nav.append(h('button', { class: 'nav', 'data-k': x[0], onclick: () => ir(x[0]) }, h('span', { html: svg(x[0], 19) }), x[1], h('kbd', {}, (navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+') + (n % 10)))); });
+  nav.insertBefore(h('div', { class: 'grupo' }, 'Explorar'), nav.firstChild);
+  $('#fav').addEventListener('change', async e => { const r = await api('favorita', { marca: e.target.value }); if (r.error) return toast(r.error, 'ro'); await refrescarEstado(); toast('Gasolinera favorita: ' + e.target.value); if (PAG && PAG.refrescar) PAG.refrescar(); });
+  $('#guardar').onclick = guardar; $('#tema').onclick = () => tema(!S.osc); $('#paleta').onclick = paleta;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { const v = [...document.querySelectorAll('.vel')].pop(); if (v) { v.remove(); return; } }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); paleta(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); guardar(); }
+    else if ((e.ctrlKey || e.metaKey) && /^[0-9]$/.test(e.key) && S.est) { const k = ORDEN.filter(Boolean)[(+e.key + 9) % 10]; if (k) { e.preventDefault(); ir(k[0]); } }
+  });
+  setInterval(() => fetch('/api/ping', { method: 'POST', body: '{}' }).catch(() => { }), 2500);
+  S.est = await api('estado');
+  $('#bAuto').onclick = () => arrancar('A'); $('#bVacio').onclick = () => arrancar('B');
+  if (S.est.iniciado) { await refrescarEstado(); $('#bienvenida').remove(); mapaCargar(); ir(paginaInicial()); }
+  window.addEventListener('beforeunload', () => { if (S.est && S.est.modificado) return 'Hay cambios sin guardar'; });
+})();
+</script></body></html>
+'''
+
+PUENTE_MAPA = r'''(function(){
+var M=%MAPA%,CL=%CLARO%,OS=%OSCURO%;
+var P=window.PERA={m:M,ciu:%CIUDADES%,tra:%TRAMOS%,rut:L.layerGroup().addTo(M),con:L.layerGroup().addTo(M),pin:L.layerGroup().addTo(M),not:L.layerGroup().addTo(M),veh:null,pul:null,sigue:true,osc:%OSC%,cond:[]};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function post(o){o.pera=1;parent.postMessage(o,'*');}
+function icono(html,w,h,ax,ay){return L.divIcon({className:'',html:html,iconSize:[w,h],iconAnchor:[ax==null?w/2:ax,ay==null?h/2:ay]});}
+Object.keys(P.ciu).forEach(function(id){var mk=P.ciu[id];var o=mk.options;mk._d={radius:o.radius,color:o.color,fillColor:o.fillColor,weight:o.weight,opacity:1,fillOpacity:1};mk.on('click',function(e){L.DomEvent.stopPropagation(e);post({evt:'ciudad',id:id});});});
+Object.keys(P.tra).forEach(function(k){var pl=P.tra[k];pl._d={color:pl.options.color,weight:pl.options.weight,opacity:pl.options.opacity,dashArray:null};pl.on('click',function(){var s=k.split('|');post({evt:'tramo',a:s[0],b:s[1]});});});
+M.on('dragstart',function(){post({evt:'mover'});});
+function etiquetas(){var z=M.getZoom();M.getContainer().classList.toggle('z-bajo',z<6);}
+M.on('zoomend',etiquetas);etiquetas();
+var C={};
+C.tema=function(m){P.osc=!!m.osc;document.body.classList.toggle('osc',P.osc);if(P.osc){M.removeLayer(CL);M.addLayer(OS);}else{M.removeLayer(OS);M.addLayer(CL);}};
+C.limpiar=function(){P.rut.clearLayers();P.con.clearLayers();P.pin.clearLayers();P.not.clearLayers();if(P.veh){M.removeLayer(P.veh);P.veh=null;}if(P.pul){M.removeLayer(P.pul);P.pul=null;}P.sigue=true;
+ Object.keys(P.ciu).forEach(function(id){P.ciu[id].setStyle(P.ciu[id]._d).setRadius(P.ciu[id]._d.radius);});
+ Object.keys(P.tra).forEach(function(k){P.tra[k].setStyle(P.tra[k]._d);});C.capas({red:true,ciudades:true,conductores:true});};
+C.rutas=function(m){P.rut.clearLayers();(m.rutas||[]).forEach(function(r){if(!r.pts||r.pts.length<2)return;var w=r.ancho||6;
+ L.polyline(r.pts,{color:P.osc?'#0A0D13':'#FFFFFF',weight:w+(r.sel?6:4),opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(P.rut);
+ L.polyline(r.pts,{color:r.color,weight:r.sel?w:Math.max(3,w-3),opacity:r.sel?1:.55,lineCap:'round',lineJoin:'round'}).addTo(P.rut);
+ if(r.sel&&r.ant!==false&&L.polyline.antPath){L.polyline.antPath(r.pts,{color:'rgba(255,255,255,0)',pulseColor:'#FFFFFF',weight:Math.max(2,w-4),delay:1100,dashArray:[2,22],opacity:.85,paused:false}).addTo(P.rut);}});};
+C.pines=function(m){P.pin.clearLayers();[['origen','A','#17A34A'],['destino','B','#D93025']].forEach(function(x){var c=P.ciu[m[x[0]]];if(!m[x[0]]||!c)return;
+ L.marker(c.getLatLng(),{icon:icono('<div class="pin" style="--c:'+x[2]+'"><b>'+x[1]+'</b></div>',34,44,17,42),interactive:false,zIndexOffset:900}).addTo(P.pin);});};
+C.numeros=function(m){P.not.eachLayer(function(l){if(l._num)P.not.removeLayer(l);});(m.ids||[]).forEach(function(x){var c=P.ciu[x[0]];if(!c)return;
+ var mk=L.marker(c.getLatLng(),{icon:icono('<div class="nu">'+x[1]+'</div>',28,28),interactive:false,zIndexOffset:800});mk._num=1;mk.addTo(P.not);});};
+C.ciudades=function(m){P.not.eachLayer(function(l){if(!l._num)P.not.removeLayer(l);});var est=m.estilos||{};
+ Object.keys(P.ciu).forEach(function(id){var mk=P.ciu[id],e=est[id];if(!e){mk.setStyle(mk._d);mk.setRadius(mk._d.radius);return;}
+  mk.setStyle({fillColor:e.color,color:e.tenue?'#9AA3B2':'#fff',weight:e.tenue?1.5:3,fillOpacity:e.tenue?.55:1,opacity:e.tenue?.6:1});mk.setRadius(e.r||6);
+  if(e.nota)L.marker(mk.getLatLng(),{icon:icono('<div class="no">'+e.nota+'</div>',0,0,-12,-6),interactive:false}).addTo(P.not);});};
+C.cerrados=function(m){var ce={},cr={};(m.cerrados||[]).forEach(function(p){ce[p.slice().sort().join('|')]=1;});(m.criticos||[]).forEach(function(p){cr[p.slice().sort().join('|')]=1;});
+ P.not.eachLayer(function(l){if(l._x)P.not.removeLayer(l);});
+ Object.keys(P.tra).forEach(function(k){var pl=P.tra[k];if(ce[k]){pl.setStyle({color:'#D93025',weight:5,opacity:1,dashArray:'2 9',lineCap:'round'});var s=k.split('|'),a=P.ciu[s[0]].getLatLng(),b=P.ciu[s[1]].getLatLng();
+  var x=L.marker([(a.lat+b.lat)/2,(a.lng+b.lng)/2],{icon:icono('<div class="xx">✕</div>',26,26),interactive:false});x._x=1;x.addTo(P.not);}
+  else if(cr[k])pl.setStyle({color:'#F08C0A',weight:5,opacity:.95,dashArray:null});else pl.setStyle(pl._d);});};
+C.cond=function(m){P.con.clearLayers();P.cond=m.lista||[];P.cond.forEach(function(x){var sel=x.id===m.sel;
+ var mk=L.marker([x.lat,x.lon],{icon:icono('<div class="cd '+x.estado+(sel?' sel':'')+'"><i></i><span>'+(x.estado==='en_ruta'?'➤':x.estado==='descanso'?'❚❚':'✓')+'</span></div>',34,34),zIndexOffset:sel?700:600});
+ mk.bindTooltip('<b>'+esc(x.nombre)+'</b><br>'+esc(x.texto),{direction:'top',offset:[0,-14]});mk.on('click',function(){post({evt:'conductor',id:x.id});});mk.addTo(P.con);});};
+C.veh=function(m){if(m.lat==null){if(P.veh){M.removeLayer(P.veh);P.veh=null;}P.sigue=true;return;}
+ if(!P.veh){P.veh=L.marker([m.lat,m.lon],{icon:icono('<div class="veh"><div class="ha"></div><svg viewBox="0 0 24 24" width="30" height="30"><path d="M12 2l7 19-7-4-7 4z" fill="#0A6CE8" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></div>',44,44),interactive:false,zIndexOffset:1000}).addTo(M);}
+ P.veh.setLatLng([m.lat,m.lon]);var el=P.veh._icon&&P.veh._icon.querySelector('svg');if(el)el.style.transform='rotate('+m.rumbo+'deg)';
+ if(m.seguir&&P.sigue){M.setView([m.lat,m.lon],Math.max(M.getZoom(),8),{animate:false});}};
+C.seguir=function(m){P.sigue=m.v!==false;};
+C.pulso=function(m){if(P.pul){M.removeLayer(P.pul);P.pul=null;}if(m.lat==null)return;P.pul=L.marker([m.lat,m.lon],{icon:icono('<div class="pulso"><i></i><i></i><i></i></div>',120,120),interactive:false,zIndexOffset:500}).addTo(M);};
+C.ver=function(m){P.sigue=false;var pts=m.pts||[];if(!pts.length)return;if(pts.length===1||m.zoom){M.flyTo(pts[0],m.zoom||9,{duration:.9});return;}
+ var pad=m.pad||60;M.flyToBounds(L.latLngBounds(pts),{paddingTopLeft:[480+pad,pad],paddingBottomRight:[pad,pad],duration:.9,maxZoom:10});};
+C.todo=function(){P.sigue=false;M.flyToBounds([[-1.2,-78.6],[12.6,-67.2]],{paddingTopLeft:[470,20],paddingBottomRight:[20,20],duration:.9});};
+C.zoom=function(m){M.setZoom(M.getZoom()+m.d);};
+C.capas=function(m){Object.keys(P.ciu).forEach(function(id){var mk=P.ciu[id],on=m.ciudades!==false;mk.setStyle({opacity:on?mk._d.opacity:0,fillOpacity:on?mk._d.fillOpacity:0});});
+ Object.keys(P.tra).forEach(function(k){var on=m.red!==false;P.tra[k].setStyle({opacity:on?P.tra[k]._d.opacity:0});});
+ if(m.conductores===false)M.removeLayer(P.con);else M.addLayer(P.con);M.getContainer().classList.toggle('sin-nombres',m.ciudades===false);};
+window.addEventListener('message',function(ev){var m=ev.data;if(m&&m.cmd&&C[m.cmd])C[m.cmd](m);});
+if(P.osc)C.tema({osc:true});
+setTimeout(function(){M.invalidateSize();post({evt:'listo'});},60);
+})();
+'''
+
+ESTILO_MAPA = r'''<style>
+html,body{margin:0;height:100%;background:#E8ECF1}body.osc{background:#0A0D13}
+.leaflet-container{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Inter,system-ui,sans-serif;background:#E8ECF1}body.osc .leaflet-container{background:#0A0D13}
+.cn{font:650 12px/1 -apple-system,"SF Pro Text","Segoe UI",Inter,sans-serif;color:#1B2433;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 5px #fff,0 0 5px #fff;pointer-events:none}
+body.osc .cn{color:#E6EBF3;text-shadow:0 0 3px #0A0D13,0 0 3px #0A0D13,0 0 5px #0A0D13}
+.z-bajo .cn,.sin-nombres .cn{display:none}
+.leaflet-tooltip{border:0;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:8px 12px;font-size:13px;color:#0B1220}
+body.osc .leaflet-tooltip{background:#1D212B;color:#F2F4F8}body.osc .leaflet-tooltip-top:before{border-top-color:#1D212B}
+.leaflet-control-scale-line{background:rgba(255,255,255,.75);border:2px solid #475066;border-top:0;color:#1B2433;font-weight:650;border-radius:0 0 4px 4px}
+body.osc .leaflet-control-scale-line{background:rgba(22,25,33,.7);color:#E6EBF3;border-color:#8E99AB}
+.pin{position:relative;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg) translate(2px,-2px);background:var(--c);border:3px solid #fff;box-shadow:0 6px 14px rgba(0,0,0,.35);animation:cae .6s cubic-bezier(.32,1.4,.4,1)}
+.pin b{display:block;transform:rotate(45deg);color:#fff;font:800 14px/28px -apple-system,sans-serif;text-align:center}
+@keyframes cae{from{transform:rotate(-45deg) translate(2px,-60px);opacity:0}}
+.nu{width:28px;height:28px;border-radius:50%;background:#0B1220;color:#fff;border:3px solid #fff;font:800 13px/22px -apple-system,sans-serif;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.4);animation:cae2 .5s cubic-bezier(.32,1.4,.4,1)}
+@keyframes cae2{from{transform:scale(0)}}
+.no{font:750 12px/1 -apple-system,"Segoe UI",sans-serif;color:#0B1220;background:#fff;padding:3px 8px;border-radius:999px;box-shadow:0 3px 10px rgba(0,0,0,.25);white-space:nowrap}
+.xx{width:26px;height:26px;border-radius:50%;background:#D93025;color:#fff;font:800 13px/26px sans-serif;text-align:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.cd{position:relative;width:34px;height:34px;border-radius:50%;background:var(--k,#0A6CE8);border:3px solid #fff;box-shadow:0 5px 14px rgba(0,0,0,.35);display:grid;place-items:center;transition:transform .25s}
+.cd span{color:#fff;font:800 12px/1 sans-serif}.cd.en_ruta{--k:#0A6CE8}.cd.disponible{--k:#17A34A}.cd.descanso{--k:#8E8E93}.cd.sel{transform:scale(1.25)}
+.cd.en_ruta i{position:absolute;inset:-9px;border-radius:50%;border:2px solid #0A6CE8;opacity:.0;animation:ond 2s infinite}
+@keyframes ond{0%{transform:scale(.6);opacity:.7}100%{transform:scale(1.35);opacity:0}}
+.veh{position:relative;width:44px;height:44px;display:grid;place-items:center}.veh svg{filter:drop-shadow(0 4px 6px rgba(0,0,0,.4));transition:transform .15s linear}
+.veh .ha{position:absolute;inset:2px;border-radius:50%;background:rgba(10,108,232,.22);animation:ond 1.6s infinite}
+.pulso{position:relative;width:120px;height:120px}.pulso i{position:absolute;inset:0;border-radius:50%;border:3px solid #17A34A;animation:ond2 2.2s infinite}.pulso i:nth-child(2){animation-delay:.7s}.pulso i:nth-child(3){animation-delay:1.4s}
+@keyframes ond2{0%{transform:scale(.1);opacity:.9}100%{transform:scale(1);opacity:0}}
+.leaflet-bottom.leaflet-left{left:468px}
+.leaflet-control-attribution{background:rgba(255,255,255,.7)!important;font-size:10px!important}body.osc .leaflet-control-attribution{background:rgba(10,13,19,.7)!important;color:#A7B1C2}body.osc .leaflet-control-attribution a{color:#7DB4FF}
+</style>
+'''
+
+ESQUEMA = {
+    "ciudades": dict(cls=Ciudad, lista="ciudades", clave=("id",), agregar=agregar_ciudad, editar=editar_ciudad, estado=estado_ciudad, eliminar=eliminar_ciudad,
+                     campos=[("id", "Id", "texto"), ("nombre", "Nombre", "texto"), ("departamento", "Departamento", "texto"), ("lat", "Latitud", "num"), ("lon", "Longitud", "num")]),
+    "rutas": dict(cls=Ruta, lista="rutas", clave=("origen", "destino"), agregar=agregar_ruta, editar=editar_ruta, estado=estado_ruta, eliminar=eliminar_ruta,
+                  campos=[("origen", "Origen", "ciudad"), ("destino", "Destino", "ciudad"), ("km", "Km", "num"), ("minutos", "Minutos", "num"), ("peajes", "Peajes", "num"), ("costo_peajes", "Costo peajes (COP)", "num")]),
+    "categorias": dict(cls=Categoria, lista="categorias", clave=("nombre",), agregar=agregar_categoria, editar=editar_categoria, estado=estado_categoria, eliminar=eliminar_categoria,
+                       campos=[("nombre", "Nombre", "texto"), ("descripcion", "Descripción", "texto"), ("categoria_peaje", "Categoría de peaje", "peaje"), ("factor_peaje", "Factor de peaje", "num")]),
+    "vehiculos": dict(cls=Vehiculo, lista="vehiculos", clave=("placa",), agregar=agregar_vehiculo, editar=editar_vehiculo, estado=estado_vehiculo, eliminar=eliminar_vehiculo,
+                      campos=[("placa", "Placa", "texto"), ("marca", "Marca", "texto"), ("modelo", "Modelo", "texto"), ("anio", "Año", "num"), ("categoria", "Categoría", "categoria"), ("km_por_galon", "Km por galón", "num"), ("combustible", "Combustible", "combustible")]),
+    "conductores": dict(cls=Conductor, lista="conductores", clave=("id",), agregar=agregar_conductor, editar=editar_conductor, estado=estado_conductor, eliminar=eliminar_conductor,
+                        campos=[("id", "Id", "texto"), ("nombre", "Nombre", "texto"), ("documento", "Documento", "texto"), ("telefono", "Teléfono", "texto"), ("placa", "Placa", "placa"), ("ciudad_actual", "Ciudad actual", "ciudad?"),
+                                ("tramo_origen", "Tramo: origen", "ciudad?"), ("tramo_destino", "Tramo: destino", "ciudad?"), ("avance_pct", "Avance (%)", "num"), ("estado", "Estado", "estado")]),
+    "grupos": dict(cls=Grupo, lista="grupos", clave=("id",), agregar=agregar_grupo, editar=editar_grupo, estado=estado_grupo, eliminar=eliminar_grupo,
+                   campos=[("id", "Id", "texto"), ("nombre", "Nombre", "texto"), ("curso", "Curso", "texto")]),
+    "investigadores": dict(cls=Investigador, lista="investigadores", clave=("id",), agregar=agregar_investigador, editar=editar_investigador, estado=estado_investigador, eliminar=eliminar_investigador,
+                           campos=[("id", "Id", "texto"), ("nombre", "Nombre", "texto"), ("iniciales", "Iniciales", "texto"), ("grupo", "Grupo", "grupo")]),
+}
+_MAYUSCULAS = {"id", "placa"}
+
+
+def _op_json(d: Datos, op: Opcion, v: Vehiculo) -> dict:
+    tramos = []
+    for a, b in zip(op.camino.nodos, op.camino.nodos[1:]):
+        r = buscar_ruta(d, a, b)
+        tramos.append({"a": a, "b": b, "de": _nombre_ciudad(d, a), "hacia": _nombre_ciudad(d, b), "km": r.km if r else 0, "min": r.minutos if r else 0, "peajes": r.peajes if r else 0})
+    r = op.resumen
+    return {"nodos": op.camino.nodos, "nombres": [_nombre_ciudad(d, n) for n in op.camino.nodos], "tramos": tramos, "km": r.km, "minutos": r.minutos, "peajes": r.peajes,
+            "costo_peajes": r.costo_peajes, "costo_combustible": r.costo_combustible, "galones": r.galones, "total": r.total, "co2": co2_kg(r, v)}
+
+
+class Sesion:
+    """Estado de la aplicación (datos, favorita, hora simulada) y la interfaz de programación que usa la página."""
+
+    def __init__(self, carpeta: Path) -> None:
+        self.carpeta = Path(carpeta)
+        self.d: Datos | None = None
+        self.fav = GasolineraFavorita()
+        self.ahora = datetime.now().replace(second=0, microsecond=0)
+        self.modificado = False
+        self.version = 0
+        self.ping = 0.0
+        self.hubo_ping = False
+        self.cache_criticos: tuple[int, list] | None = None
+        self.cierre = threading.Event()
+
+    # ---- ciclo de vida
+    def llamar(self, nombre: str, p: dict) -> dict:
+        f = getattr(self, "api_" + nombre, None)
+        if f is None:
+            return {"error": f"Función desconocida: {nombre}"}
+        try:
+            return f(p)
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception as e:  # una falla interna nunca debe cerrar el programa (RNF-05)
+            import traceback
+            traceback.print_exc()
+            return {"error": f"Algo salió mal por dentro ({type(e).__name__}: {e}). Tus datos no cambiaron."}
+
+    def _requiere(self) -> Datos:
+        if self.d is None:
+            raise ValueError("Primero elige cómo empezar.")
+        return self.d
+
+    def api_ping(self, p) -> dict:
+        self.ping, self.hubo_ping = time.time(), True
+        return {"ok": True}
+
+    def api_iniciar(self, p) -> dict:
+        avisos: list[str] = []
+        if p.get("modo") == "A":
+            try:
+                self.d = cargar_datos(self.carpeta, avisos)
+            except FileNotFoundError as e:
+                return {"error": f"{e}. Ejecuta el programa desde la carpeta que contiene data/."}
+        else:
+            self.d = datos_vacios()
+        self.fav = GasolineraFavorita()
+        cargar_favorita(self.d, self.fav, self.carpeta)
+        self.modificado = False
+        self.version += 1
+        return {"ok": True, "avisos": avisos[:10]}
+
+    def api_estado(self, p) -> dict:
+        d = self.d
+        return {"iniciado": d is not None, "carpeta": str(self.carpeta), "modificado": self.modificado, "favorita": self.fav.marca if (d and self.fav.hay()) else None,
+                "gasolineras": [g.marca for g in d.gasolineras if g.activo] if d else []}
+
+    def api_catalogo(self, p) -> dict:
+        d = self._requiere()
+        return {"ciudades": [{"id": c.id, "nombre": c.nombre, "depto": c.departamento, "lat": c.lat, "lon": c.lon} for c in d.ciudades if c.activo],
+                "vehiculos": [{"placa": v.placa, "marca": v.marca, "modelo": v.modelo} for v in d.vehiculos if v.activo]}
+
+    def api_resumen(self, p) -> dict:
+        d = self._requiere()
+        rutas = [r for r in d.rutas if r.activo]
+        return {"ciudades": sum(1 for c in d.ciudades if c.activo), "tramos": len(rutas), "km": round(sum(r.km for r in rutas)),
+                "en_ruta": sum(1 for c in d.conductores if c.activo and c.estado == "en_ruta")}
+
+    def api_favorita(self, p) -> dict:
+        d = self._requiere()
+        marca = p.get("marca", "")
+        if not marca:
+            self.fav = GasolineraFavorita()
+            return {"ok": True}
+        if not self.fav.elegir(d, marca):
+            return {"error": "Esa gasolinera no existe o está desactivada."}
+        try:
+            guardar_favorita(self.fav, self.carpeta)
+        except OSError as e:
+            return {"error": f"No se pudo recordar la favorita: {e}"}
+        return {"ok": True}
+
+    # ---- viajes
+    def _vehiculo(self, placa: str) -> Vehiculo:
+        v = buscar_vehiculo(self._requiere(), placa)
+        if v is None:
+            raise ValueError("Falta el vehículo. Elige uno activo de la lista o agrégalo en Datos.")
+        return v
+
+    def api_calcular(self, p) -> dict:
+        d = self._requiere()
+        v = self._vehiculo(p.get("placa", ""))
+        if not self.fav.hay():
+            raise ValueError("Falta la gasolinera favorita. El combustible se calcula con su precio. Elígela arriba a la derecha.")
+        a = analizar(d, p["origen"], p["destino"], v, self.fav)
+        ops = {"rapida": a.rapida, "corta": a.corta, "economica": a.economica}
+        js = {k: _op_json(d, o, v) for k, o in ops.items()}
+        fr = [_op_json(d, o, v) for _, o in frontera_tiempo_costo(d, p["origen"], p["destino"], v, self.fav)]
+        mejor = {"t": min(x["minutos"] for x in js.values()), "c": min(x["total"] for x in js.values()), "k": min(x["km"] for x in js.values()), "co2": min(x["co2"] for x in js.values())}
+        sugerida = "economica" if (js["economica"]["nodos"] != js["rapida"]["nodos"] and js["economica"]["total"] < js["rapida"]["total"]) else "rapida"
+        return {"ops": js, "alertas": a.alertas, "frontera": fr, "mejor": mejor, "sugerida": sugerida, "combustible": v.combustible}
+
+    def api_medida(self, p) -> dict:
+        d = self._requiere()
+        v = self._vehiculo(p.get("placa", ""))
+        op = ruta_a_tu_medida(d, p["origen"], p["destino"], v, self.fav, float(p.get("valor_hora", 0)))
+        return {"op": _op_json(d, op, v)}
+
+    def api_multiparada(self, p) -> dict:
+        d = self._requiere()
+        v = self._vehiculo(p.get("placa", ""))
+        if not self.fav.hay():
+            raise ValueError("Falta la gasolinera favorita. Elígela arriba a la derecha.")
+        plan = planificar_paradas(d, p["origen"], list(p.get("paradas", [])), v, self.fav, bool(p.get("volver", True)))
+        r = plan.resumen
+        caminos = []
+        for c in plan.caminos:
+            km = sum((buscar_ruta(d, a, b).km for a, b in zip(c.nodos, c.nodos[1:])), 0.0)
+            mn = sum((buscar_ruta(d, a, b).minutos for a, b in zip(c.nodos, c.nodos[1:])), 0)
+            caminos.append({"nodos": c.nodos, "km": km, "min": mn})
+        return {"orden": plan.orden, "caminos": caminos, "volver": bool(p.get("volver", True)), "minutos_sin": plan.minutos_sin_optimizar, "co2": co2_kg(r, v),
+                "resumen": {"km": r.km, "minutos": r.minutos, "peajes": r.peajes, "costo_peajes": r.costo_peajes, "costo_combustible": r.costo_combustible, "total": r.total}}
+
+    def api_alcance(self, p) -> dict:
+        d = self._requiere()
+        o, lim = p["origen"], float(p["limite"])
+        if p.get("modo") == "dinero":
+            v = self._vehiculo(p.get("placa", ""))
+            if not self.fav.hay():
+                raise ValueError("Falta la gasolinera favorita. Elígela arriba a la derecha.")
+            dist = distancias_desde(grafo_economico(d, v, self.fav), o)
+        else:
+            dist = distancias_desde(grafo_tiempo(d), o)
+        activos = [c.id for c in d.ciudades if c.activo and c.id != o]
+        alc = [{"id": i, "valor": dist[i]} for i in activos if i in dist and dist[i] <= lim]
+        ids = {x["id"] for x in alc}
+        return {"alcanzables": alc, "fuera": [i for i in activos if i not in ids], "total": len(activos)}
+
+    def _ruta_resumen(self, d: Datos, g: Grafo, o: str, t: str) -> dict | None:
+        c = dijkstra(g, o, t)
+        if not c.existe:
+            return None
+        rs = [buscar_ruta(d, a, b) for a, b in zip(c.nodos, c.nodos[1:])]
+        return {"nodos": c.nodos, "nombres": [_nombre_ciudad(d, n) for n in c.nodos], "km": sum(r.km for r in rs), "minutos": sum(r.minutos for r in rs)}
+
+    def api_escenario(self, p) -> dict:
+        d = self._requiere()
+        cerr = {frozenset(x) for x in p.get("cerrados", [])}
+        base = self._ruta_resumen(d, grafo_tiempo(d), p["origen"], p["destino"])
+        if base is None:
+            raise ValueError("No hay ruta entre esas ciudades ni siquiera sin cierres.")
+        d2 = sin_tramos(d, cerr)
+        return {"base": base, "alterna": self._ruta_resumen(d2, grafo_tiempo(d2), p["origen"], p["destino"])}
+
+    def api_criticos(self, p) -> list:
+        d = self._requiere()
+        if not self.cache_criticos or self.cache_criticos[0] != self.version:
+            self.cache_criticos = (self.version, [{"tramo": list(c.tramo), "extra_min": c.extra_min, "aisladas": c.aisladas, "afectados": c.afectados} for c in tramos_criticos(d)])
+        return self.cache_criticos[1]
+
+    # ---- conductores
+    def api_conductores(self, p) -> dict:
+        d = self._requiere()
+        dest = p.get("destino") or ""
+        filas = []
+        for c in d.conductores:
+            if not c.activo:
+                continue
+            pos = seguimiento.posicion(d, c)
+            e = seguimiento.calcular_eta(d, c, dest, self.ahora) if dest else None
+            veh = buscar_vehiculo(d, c.placa)
+            eta = None
+            if e is not None:
+                eta = {"ok": e.ok, "error": e.error, "min": e.minutos, "km": e.km, "ruta": e.ruta, "llegada": e.llegada.isoformat() if e.llegada else None}
+            filas.append({"id": c.id, "nombre": c.nombre, "placa": c.placa, "vehiculo": f"{veh.marca} {veh.modelo}" if veh else "", "estado": c.estado, "texto": pos.texto if pos.ok else "Sin ubicación",
+                          "lat": pos.lat, "lon": pos.lon, "eta": eta, "cercano": False})
+        if dest:
+            filas.sort(key=lambda f: (f["estado"] == "descanso", not (f["eta"] and f["eta"]["ok"]), f["eta"]["min"] if f["eta"] and f["eta"]["ok"] else 10 ** 9))
+            for f in filas:
+                if f["estado"] != "descanso" and f["eta"] and f["eta"]["ok"]:
+                    f["cercano"] = True
+                    break
+        return {"ahora": self.ahora.isoformat(), "lista": filas}
+
+    def api_simular(self, p) -> dict:
+        d = self._requiere()
+        minutos = int(p.get("minutos", 30))
+        if not 1 <= minutos <= 1440:
+            raise ValueError("Los minutos por paso deben estar entre 1 y 1440.")
+        ev = seguimiento.avanzar(d, minutos)
+        self.ahora += timedelta(minutes=minutos)
+        self.modificado = True
+        return {"eventos": ev}
+
+    def api_ciudad(self, p) -> dict:
+        d = self._requiere()
+        c = next((x for x in d.ciudades if x.id == p["id"]), None)
+        if c is None:
+            raise ValueError("La ciudad no existe.")
+        tramos = [{"otro": _nombre_ciudad(d, r.destino if r.origen == c.id else r.origen), "km": r.km, "min": r.minutos} for r in d.rutas if r.activo and c.id in (r.origen, r.destino)]
+        return {"nombre": c.nombre, "depto": c.departamento, "lat": c.lat, "lon": c.lon, "tramos": tramos}
+
+    # ---- estadísticas
+    def api_estadisticas(self, p) -> dict:
+        d = self._requiere()
+        return {"tabla": tabla_descriptiva(d), "variables": [{"nombre": v.nombre, "valores": v.valores, "decimales": v.decimales} for v in variables(d)], "categorias": categorias(d)}
+
+    # ---- gestión de datos (CRUD con las mismas validaciones del resto del proyecto)
+    def _opciones(self, d: Datos, tipo: str):
+        ciu = [(c.id, f"{c.nombre} ({c.id})") for c in d.ciudades if c.activo]
+        return {"ciudad": ciu, "ciudad?": ciu, "peaje": [(x, x) for x in TIPOS_PEAJE], "categoria": [(c.nombre, c.nombre) for c in d.categorias if c.activo],
+                "combustible": [(x, x) for x in COMBUSTIBLES], "placa": [(v.placa, f"{v.placa} · {v.marca} {v.modelo}") for v in d.vehiculos if v.activo],
+                "estado": [(x, x) for x in ESTADOS_CONDUCTOR], "grupo": [(g.id, f"{g.nombre} ({g.id})") for g in d.grupos if g.activo]}.get(tipo)
+
+    def api_entidad_listar(self, p) -> dict:
+        d = self._requiere()
+        e = ESQUEMA[p["nombre"]]
+        campos = []
+        for k, etq, tipo in e["campos"]:
+            x = {"k": k, "etq": etq, "tipo": "num" if tipo == "num" else "texto"}
+            op = self._opciones(d, tipo)
+            if op is not None:
+                x["opciones"], x["vacio"] = op, tipo.endswith("?")
+            campos.append(x)
+        nuevo_id = {"grupos": siguiente_id_grupo, "investigadores": siguiente_id_investigador, "conductores": siguiente_id_conductor}.get(p["nombre"])
+        if nuevo_id:
+            next(c for c in campos if c["k"] == "id")["def"] = nuevo_id(d)
+        if p["nombre"] == "conductores":
+            next(c for c in campos if c["k"] == "avance_pct")["def"] = "0"
+            next(c for c in campos if c["k"] == "estado")["def"] = "disponible"
+        filas = []
+        for x in getattr(d, e["lista"]):
+            f = {k: getattr(x, k) for k, _, _ in e["campos"]}
+            f["activo"] = x.activo
+            filas.append(f)
+        return {"campos": campos, "filas": filas, "clave": list(e["clave"])}
+
+    def _construir(self, d: Datos, e: dict, valores: dict, previo=None):
+        kw = {}
+        etq = {k: t for k, t, _ in e["campos"]}
+        for f in dataclasses.fields(e["cls"]):
+            if f.name == "activo":
+                kw["activo"] = previo.activo if previo is not None else True
+                continue
+            raw = str(valores.get(f.name, "")).strip()
+            try:
+                if f.type == "float":
+                    kw[f.name] = float(raw.replace(",", "."))
+                elif f.type == "int":
+                    kw[f.name] = int(float(raw.replace(",", ".")))
+                else:
+                    kw[f.name] = raw.upper() if (f.name in _MAYUSCULAS or (e["cls"] is Categoria and f.name == "nombre")) else raw
+            except ValueError:
+                raise ValueError(f"'{etq.get(f.name, f.name)}' debe ser un número") from None
+        return e["cls"](**kw)
+
+    def api_entidad_guardar(self, p) -> dict:
+        d = self._requiere()
+        e = ESQUEMA[p["nombre"]]
+        obj = self._construir(d, e, p["valores"])
+        err = e["agregar"](d, obj) if p.get("nuevo") else e["editar"](d, obj)
+        if err:
+            return {"error": err}
+        self.modificado = True
+        self.version += 1
+        return {"ok": True}
+
+    def api_entidad_estado(self, p) -> dict:
+        d = self._requiere()
+        e = ESQUEMA[p["nombre"]]
+        err = e["estado"](d, *p["clave"], bool(p["activo"]))
+        if err:
+            return {"error": err}
+        self.modificado = True
+        self.version += 1
+        return {"ok": True}
+
+    def api_entidad_eliminar(self, p) -> dict:
+        d = self._requiere()
+        e = ESQUEMA[p["nombre"]]
+        err = e["eliminar"](d, *p["clave"])
+        if err:
+            return {"error": err}
+        self.modificado = True
+        self.version += 1
+        return {"ok": True}
+
+    # ---- archivos
+    def api_guardar(self, p) -> dict:
+        d = self._requiere()
+        try:
+            guardar_datos(d, self.carpeta)
+        except OSError as e:
+            return {"error": f"No se pudo guardar: {e}"}
+        self.modificado = False
+        return {"ok": True}
+
+    def api_cargar(self, p) -> dict:
+        avisos: list[str] = []
+        try:
+            self.d = cargar_datos(self.carpeta, avisos)
+        except FileNotFoundError as e:
+            return {"error": str(e)}
+        self.fav = GasolineraFavorita()
+        cargar_favorita(self.d, self.fav, self.carpeta)
+        self.modificado = False
+        self.version += 1
+        return {"ok": True}
+
+    def api_vaciar(self, p) -> dict:
+        self.d = datos_vacios()
+        self.fav = GasolineraFavorita()
+        self.modificado = False
+        self.version += 1
+        return {"ok": True}
+
+    def api_exportar(self, p) -> dict:
+        d = self._requiere()
+        ruta = self.carpeta / "identificacion_estudiantes.txt"
+        try:
+            exportar_identificacion(d, ruta)
+        except OSError as e:
+            return {"error": f"No se pudo exportar: {e}"}
+        return {"ruta": str(ruta)}
+
+    # ---- mapa de Folium
+    def mapa_html(self, oscuro: bool) -> str:
+        return mapa_base_html(self.d or datos_vacios(), oscuro)
+
+
+def mapa_base_html(d: Datos, oscuro: bool = False) -> str:
+    """Mapa base de Folium (teselas claras y oscuras, red de rutas, capitales) con un puente de mensajes para que la
+    interfaz dibuje rutas, conductores, el vehículo del viaje y escenarios encima, sin recargar el mapa."""
+    if folium is None:
+        return ("<body style='font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#0A0D13;color:#fff'>"
+                "<div style='text-align:center'><h2>Falta Folium</h2><p>Instálalo con:  pip install folium</p></div></body>")
+    from folium import plugins
+    from html import escape as esc
+    m = folium.Map(location=(5.2, -74.0), zoom_start=6, tiles=None, control_scale=True, zoom_control=False, prefer_canvas=True, min_zoom=4, max_zoom=16)
+    atrib = 'Mapa base &copy; Esri, DeLorme, NAVTEQ'
+    esri = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/%s/MapServer/tile/{z}/{y}/{x}"
+    claro = folium.TileLayer(tiles=esri % "World_Light_Gray_Base", attr=atrib, max_zoom=16, name="claro", control=False)
+    oscuro_l = folium.TileLayer(tiles=esri % "World_Dark_Gray_Base", attr=atrib, max_zoom=16, name="oscuro", control=False, show=False)
+    claro.add_to(m)
+    oscuro_l.add_to(m)
+    plugins.AntPath([[0, 0], [0.0001, 0.0001]], opacity=0, weight=0).add_to(m)     # carga la capa de rutas animadas
+    activas = {c.id: c for c in d.ciudades if c.activo}
+    tramos, ciudades = {}, {}
+    for r in d.rutas:
+        if r.activo and r.origen in activas and r.destino in activas:
+            a, b = activas[r.origen], activas[r.destino]
+            pl = folium.PolyLine([(a.lat, a.lon), (b.lat, b.lon)], color="#7C8799", weight=2.5, opacity=0.75,
+                                 tooltip=esc(f"{a.nombre} – {b.nombre}: {r.km:.0f} km, {horas(r.minutos)}"))
+            pl.add_to(m)
+            tramos["|".join(sorted((r.origen, r.destino)))] = pl.get_name()
+    for c in activas.values():
+        mk = folium.CircleMarker((c.lat, c.lon), radius=6, color="#1B2433", weight=2.2, fill=True, fill_color="#FFFFFF", fill_opacity=1, tooltip=esc(f"{c.nombre} · {c.departamento}"))
+        mk.add_to(m)
+        ciudades[c.id] = mk.get_name()
+        folium.Marker((c.lat, c.lon), icon=folium.DivIcon(html=f'<div class="cn">{esc(c.nombre)}</div>', icon_size=(0, 0), icon_anchor=(-10, 8))).add_to(m)
+    js = (PUENTE_MAPA.replace("%MAPA%", m.get_name()).replace("%CLARO%", claro.get_name()).replace("%OSCURO%", oscuro_l.get_name())
+          .replace("%CIUDADES%", "{" + ",".join(f'"{k}":{v}' for k, v in ciudades.items()) + "}")
+          .replace("%TRAMOS%", "{" + ",".join(f'"{k}":{v}' for k, v in tramos.items()) + "}").replace("%OSC%", "true" if oscuro else "false"))
+    m.get_root().header.add_child(folium.Element(ESTILO_MAPA))
+    m.get_root().script.add_child(folium.Element("window.addEventListener('load',function(){" + js + "});"))      # tras crear el mapa y las capas
+    return m.get_root().render()
+
+
+# ---------- servidor local ----------
+class _Manejador(http.server.BaseHTTPRequestHandler):
+    sesion: "Sesion" = None  # type: ignore[assignment]
+    lock = threading.Lock()
+
+    def log_message(self, *a) -> None:
+        pass
+
+    def _enviar(self, codigo: int, tipo: str, cuerpo: bytes) -> None:
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def do_GET(self) -> None:
+        ruta = urllib.parse.urlparse(self.path)
+        if ruta.path in ("/", "/index.html"):
+            self._enviar(200, "text/html; charset=utf-8", PAGINA_WEB.encode("utf-8"))
+        elif ruta.path == "/mapa.html":
+            q = urllib.parse.parse_qs(ruta.query)
+            with self.lock:
+                html = self.sesion.mapa_html(q.get("osc", ["0"])[0] == "1")
+            self._enviar(200, "text/html; charset=utf-8", html.encode("utf-8"))
+        else:
+            self._enviar(404, "text/plain; charset=utf-8", b"No encontrado")
+
+    def do_POST(self) -> None:
+        ruta = urllib.parse.urlparse(self.path).path
+        if not ruta.startswith("/api/"):
+            return self._enviar(404, "text/plain; charset=utf-8", b"No encontrado")
+        largo = int(self.headers.get("Content-Length") or 0)
+        try:
+            p = json.loads(self.rfile.read(largo) or b"{}")
+        except ValueError:
+            p = {}
+        with self.lock:
+            r = self.sesion.llamar(ruta[5:], p)
+        self._enviar(200, "application/json; charset=utf-8", json.dumps(r, ensure_ascii=False).encode("utf-8"))
+
+
+def abrir_web(args: list[str], carpeta_por_defecto: Path) -> int:
+    """Abre PERA en su ventana (pywebview) o, si no está instalado, en el navegador. args: [A|B] [carpeta]."""
+    modo = args[0].upper() if args and args[0].upper() in ("A", "B") else None
+    carpeta = Path(args[1]) if len(args) > 1 else carpeta_por_defecto
+    ses = Sesion(carpeta)
+    if modo:
+        r = ses.api_iniciar({"modo": modo})
+        if r.get("error"):
+            print(r["error"])
+            return 1
+    _Manejador.sesion = ses
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Manejador)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        if os.environ.get("PERA_NAVEGADOR"):
+            raise ImportError
+        import webview
+        webview.create_window("PERA — Programa Estadístico de Rutas de Automóviles", url, width=1440, height=900, min_size=(1100, 700), background_color="#0A0D13")
+        webview.start()
+    except Exception:       # sin pywebview (o sin motor web del sistema): se usa el navegador y se cierra al cerrar la pestaña
+        print(f"PERA está abierto en {url}\nPara tener su propia ventana: pip install pywebview. Cierra la pestaña para terminar.")
+        webbrowser.open(url)
+        t0 = time.time()
+        while True:
+            time.sleep(1)
+            if ses.hubo_ping and time.time() - ses.ping > 15:
+                break
+            if not ses.hubo_ping and time.time() - t0 > 90:
+                break
+    srv.shutdown()
+    return 0
+
+
+def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
+    """Interfaz principal (web en ventana propia, con Folium). `--clasica` abre la ventana Tkinter anterior."""
+    if "--clasica" in args or os.environ.get("PERA_CLASICA"):
+        return abrir_interfaz_clasica([a for a in args if a != "--clasica"], carpeta_por_defecto)
+    return abrir_web(args, carpeta_por_defecto)
 
 
 # ======================================================================
@@ -5095,6 +6807,7 @@ crud = types.SimpleNamespace(E=E, Error=Error, _mismo_tramo=_mismo_tramo, _en_tr
 
 
 def _en_streamlit() -> bool:
+    os.environ.setdefault("STREAMLIT_LOGGER_LEVEL", "error")      # sin avisos de streamlit al abrir la ventana normal
     try:
         from streamlit.runtime.scriptrunner import get_script_run_ctx
         return get_script_run_ctx() is not None

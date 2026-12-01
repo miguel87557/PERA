@@ -1,6 +1,6 @@
 """Crea el ejecutable de PERA para el sistema donde se ejecute este script (Windows, macOS o Linux).
 
-    pip install pyinstaller pillow
+    pip install pyinstaller pillow folium pywebview
     python construir_exe.py
 
 Resultado, en la carpeta dist/:
@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-EXCLUIR = ["streamlit", "plotly", "pandas", "numpy", "folium", "matplotlib", "scipy", "IPython", "pytest"]
+EXCLUIR = ["streamlit", "plotly", "pandas", "matplotlib", "scipy", "IPython", "pytest"]
+INCLUIR = ["folium", "branca", "xyzservices", "jinja2", "webview"]      # el mapa (Folium) y la ventana propia (pywebview) van dentro
 
 
 def main() -> int:
@@ -29,6 +30,9 @@ def main() -> int:
            "--onedir" if mac else "--onefile"]
     for m in EXCLUIR:
         cmd += ["--exclude-module", m]
+    for m in INCLUIR:
+        cmd += ["--collect-all", m]
+    cmd += ["--hidden-import", "webview.platforms.cocoa" if mac else ("webview.platforms.edgechromium" if sys.platform == "win32" else "webview.platforms.gtk")]
     cmd.append(str(AQUI / "MJ-MG-JA.py"))
     print(" ".join(cmd))
     if subprocess.call(cmd) != 0:

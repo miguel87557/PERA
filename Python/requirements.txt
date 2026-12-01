@@ -1,4 +1,7 @@
+# Interfaz principal (ventana propia con el mapa de Folium)
+folium
+pywebview
+# Dashboard web opcional (streamlit run MJ-MG-JA.py)
 streamlit>=1.67
 plotly
-folium
 pandas

@@ -3,15 +3,27 @@ PERA - Programa Estadistico de Rutas de Automoviles
 COMO ABRIRLO (doble clic)
   Windows : PERA.exe            (no necesita instalar nada)
   macOS   : PERA.app            (primera vez: clic derecho -> Abrir -> Abrir)
-  Con Python instalado: "Iniciar PERA.bat" (Windows) o "Iniciar PERA.command" (Mac)
+  Con Python instalado:  "Iniciar PERA.bat" (Windows) o "Iniciar PERA.command" (Mac)
+  Desde una terminal:    pip install -r requirements.txt   y luego   python MJ-MG-JA.py A
+
+QUE TIENE
+  Ventana propia con el mapa de Folium integrado (sin abrir paginas aparte). Modo claro y oscuro.
+  Secciones: Inicio, Viajar, Varias paradas, Alcance, Escenarios, Conductores, Mapa, Datos, Estadisticas, Archivo.
+  Ctrl+K (o Cmd+K) abre la paleta de comandos: escribe "Bogota a Cali" y calcula el viaje.
+  Si pywebview no esta disponible, PERA se abre en el navegador y funciona igual.
+  Interfaz anterior (Tkinter):  python MJ-MG-JA.py --clasica        Menu de texto:  python MJ-MG-JA.py --consola
+
+VERSION C++ (consola)
+  Windows : PERA-CPP-Windows.zip -> descomprimir -> doble clic en "Iniciar PERA (C++).bat"
+  macOS   : PERA-CPP-Mac.zip     -> descomprimir -> doble clic en "Iniciar PERA (C++).command"
+  Mismos datos y mismos resultados que Python.
 
 DONDE ESTAN LOS EJECUTABLES
-  En GitHub: pestana Actions -> ultima ejecucion "Construir ejecutables de PERA" -> Artifacts
-  (PERA-Windows y PERA-Mac), o en Releases si se publico una version (etiqueta v1.0, v1.1...).
+  En GitHub: pestana Actions -> ultima ejecucion "Construir ejecutables de PERA" -> Artifacts, o en Releases (etiquetas v1.0, v1.1...).
 
 DATOS
   El ejecutable guarda los datos en  <tu carpeta de usuario>/PERA/data  (se crea al abrirlo la primera vez).
 
 CONSTRUIR EL EJECUTABLE TU MISMO (en el sistema donde lo vayas a usar)
-  pip install pyinstaller pillow
+  pip install pyinstaller pillow folium pywebview
   python construir_exe.py        -> resultado en la carpeta dist/

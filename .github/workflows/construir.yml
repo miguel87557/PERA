@@ -1,11 +1,13 @@
 name: Construir ejecutables de PERA
 
-# Genera PERA.exe (Windows) y PERA.app (macOS) con PyInstaller.
-# Se ejecuta al subir cambios de Python/, al crear una etiqueta v* (publica una Release) o a mano (Actions -> Run workflow).
+# Genera, para Windows y macOS:
+#   - PERA (Python): ventana propia con el mapa de Folium dentro (PyInstaller + pywebview + folium)
+#   - PERA (C++): programa de consola con sus datos y un lanzador de doble clic
+# Se ejecuta al subir cambios, al crear una etiqueta v* (publica una Release) o a mano (Actions -> Run workflow).
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ["Python/**", ".github/workflows/construir.yml"]
+    paths: ["Python/**", "CPP/**", ".github/workflows/construir.yml"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -13,7 +15,7 @@ permissions:
   contents: write
 
 jobs:
-  construir:
+  python:
     strategy:
       fail-fast: false
       matrix:
@@ -30,13 +32,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Instalar PyInstaller
-        run: python -m pip install pyinstaller pillow
+      - name: Instalar dependencias
+        run: python -m pip install pyinstaller pillow folium pywebview
       - name: Construir
         working-directory: Python
         run: python construir_exe.py
-      - name: Guardar el ejecutable
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.nombre }}
           path: ${{ matrix.archivo }}
@@ -46,3 +47,45 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.archivo }}
+
+  cpp:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            nombre: PERA-CPP-Windows
+            zip: PERA-CPP-Windows.zip
+          - os: macos-latest
+            nombre: PERA-CPP-Mac
+            zip: PERA-CPP-Mac.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar y empaquetar (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir paquete
+          g++ -std=c++17 -O2 -static CPP/MJ-MG-JA.cpp -o paquete/PERA_consola.exe
+          cp -r CPP/data paquete/data
+          cp "CPP/lanzadores/Iniciar PERA (C++).bat" paquete/
+          cd paquete && 7z a ../${{ matrix.zip }} . > /dev/null
+      - name: Compilar y empaquetar (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir paquete
+          clang++ -std=c++17 -O2 CPP/MJ-MG-JA.cpp -o paquete/PERA_consola
+          cp -r CPP/data paquete/data
+          cp "CPP/lanzadores/Iniciar PERA (C++).command" paquete/
+          cd paquete && zip -qr ../${{ matrix.zip }} .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nombre }}
+          path: ${{ matrix.zip }}
+          if-no-files-found: error
+      - name: Publicar en la Release (solo con etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.zip }}
