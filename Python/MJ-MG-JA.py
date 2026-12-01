@@ -3474,6 +3474,8 @@ class PaginaViaje(tk.Frame):
         etiqueta(c.cuerpo, f"Combustible a precio de {self.app.fav.marca}.", 11, color=T.TENUE, anchor="w").pack(fill="x", pady=(4, 0))
         Boton(self.detalle, "Iniciar viaje con navegación", self.iniciar_viaje, primario=True, alto=44, tam=14,
               fondo=T.FONDO).pack(fill="x", pady=(12, 0))
+        Boton(self.detalle, "Ver estas rutas en Folium", lambda: self.app.abrir_mapa_folium(self.analisis), alto=38, suave=True,
+              fondo=T.FONDO).pack(fill="x", pady=(8, 0))
 
         # itinerario
         etiqueta(self.detalle, "Itinerario", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(18, 8))
@@ -3662,6 +3664,7 @@ class PaginaConductores(tk.Frame):
         fila.pack(fill="x", pady=(10, 0))
         Boton(fila, "Buscar conductor más cercano", self.actualizar, primario=True, alto=40).pack(side="left", fill="x", expand=True)
         Boton(fila, "Limpiar", self._quitar_destino, alto=40, suave=True).pack(side="left", padx=(px(8), 0))
+        Boton(busc.cuerpo, "Ver conductores en Folium", lambda: app.abrir_mapa_folium(None, self._destino() or None), alto=36, suave=True).pack(fill="x", pady=(8, 0))
 
         sim = tarjeta(marco)
         sim.pack(fill="x", pady=(px(12), 0))
@@ -3852,7 +3855,8 @@ class PaginaMapa(tk.Frame):
             self.vars[clave] = v
             tk.Checkbutton(panel, text=texto, variable=v, bg=T.TARJETA, activebackground=T.TARJETA, font=F(13), anchor="w",
                            selectcolor=T.TARJETA, command=self._capas, highlightthickness=0, bd=0).pack(fill="x", padx=px(10), pady=px(1))
-        tk.Frame(panel, bg=T.TARJETA, height=px(6)).pack()
+        tk.Frame(panel, bg=T.LINEA, height=1).pack(fill="x", padx=px(12), pady=(px(6), px(8)))
+        Boton(panel, "Abrir en Folium", lambda: app.abrir_mapa_folium(), alto=34, suave=True).pack(fill="x", padx=px(12), pady=(0, px(12)))
         self.info = tk.Frame(self, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1)
         self.leyenda = tk.Frame(self, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1)
         self.leyenda.place(x=px(20), rely=1.0, y=-px(20), anchor="sw")
@@ -4218,6 +4222,18 @@ class App(tk.Tk):
             self.modificado = False
             self.refrescar_todo()
             self.mensaje("Sistema vacío. Agrega datos en la sección Datos.")
+
+    def abrir_mapa_folium(self, analisis=None, destino: str | None = None) -> None:
+        """Mapa interactivo de Folium (bono del enunciado) en el navegador, con las mismas rutas y conductores de la ventana."""
+        try:
+            url = publicar_mapa(construir_mapa(self.d, analisis, self.ahora, destino))
+        except RuntimeError as e:          # folium no está instalado
+            if getattr(sys, "frozen", False):
+                return self.avisar("El mapa de Folium no viene dentro del ejecutable (lo haría mucho más pesado).\n"
+                                   "Para verlo, ejecuta el programa con Python:  pip install folium  y luego  py MJ-MG-JA.py A")
+            return self.avisar(str(e))
+        webbrowser.open(url)
+        self.mensaje("Mapa de Folium abierto en tu navegador")
 
     def exportar(self) -> None:
         ruta = self.carpeta / "identificacion_estudiantes.txt"
