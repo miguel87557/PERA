@@ -26,6 +26,7 @@ import socketserver
 import sys
 import tempfile
 import threading
+import time
 import types
 import webbrowser
 from collections import Counter
@@ -2294,16 +2295,16 @@ class PestanaEstadisticas(ttk.Frame if tk else object):
 
 class T:
     """Colores de la interfaz (claro, al estilo macOS)."""
-    FONDO, LATERAL, TARJETA, LINEA = "#F5F5F7", "#E8E8ED", "#FFFFFF", "#D8D8DE"
-    TEXTO, SUAVE, TENUE = "#1D1D1F", "#6E6E73", "#A1A1A6"
-    ACENTO, ACENTO_OSC, ACENTO_CLARO = "#0A84FF", "#0066D6", "#E5F1FF"
-    OK, AVISO, PELIGRO = "#30B455", "#FF9F0A", "#FF453A"
+    FONDO, LATERAL, TARJETA, LINEA, SOMBRA = "#F5F6F8", "#EDEFF3", "#FFFFFF", "#E3E6EB", "#E4E7EC"
+    TEXTO, SUAVE, TENUE = "#111827", "#5B6472", "#626B7A"          # contraste mínimo 4.5:1 sobre todos los fondos
+    ACENTO, ACENTO_OSC, ACENTO_CLARO = "#0A6CE8", "#0857BA", "#E5F0FF"
+    OK, AVISO, PELIGRO = "#30B455", "#FF9F0A", "#E5382F"
     HUD, HUD_TEXTO = "#1C1C1E", "#FFFFFF"
 
 
-COLOR_OPCION = {"rapida": "#0A84FF", "corta": "#AF52DE", "economica": "#30B455"}
+COLOR_OPCION = {"rapida": "#0A6CE8", "corta": "#AF52DE", "economica": "#30B455"}
 NOMBRE_OPCION = {"rapida": "Más rápida", "corta": "Más corta", "economica": "Más económica"}
-COLOR_ESTADO_COND = {"en_ruta": "#0A84FF", "disponible": "#30B455", "descanso": "#8E8E93"}
+COLOR_ESTADO_COND = {"en_ruta": "#0A6CE8", "disponible": "#30B455", "descanso": "#8E8E93"}
 TEXTO_ESTADO_COND = {"en_ruta": "En ruta", "disponible": "Disponible", "descanso": "Descansando"}
 
 MAPA_CLARO = {"mar": "#B9D7EE", "otros": "#E6E3DB", "tierra": "#F7F5EF", "borde": "#BDB8A8", "red": "#C4C4CC",
@@ -2343,6 +2344,18 @@ def mezclar(c1: str, c2: str, t: float) -> str:
     a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
     return "#" + "".join(f"{int(round(x + (y - x) * t)):02X}" for x, y in zip(a, b))
+
+
+def _tiene_foco(w: "tk.Misc") -> bool:
+    try:
+        return str(w.tk.call("focus")) == str(w)       # focus_get() falla cuando el foco está en una lista desplegable
+    except tk.TclError:
+        return False
+
+
+def oscuro(color: str) -> str:
+    """Versión oscura de un color de acento: para texto sobre su tinte claro (contraste mínimo 4.5:1)."""
+    return mezclar(color, "#000000", .42)
 
 
 def rrect(c: "tk.Canvas", x1: float, y1: float, x2: float, y2: float, r: float, **kw) -> int:
@@ -2414,6 +2427,11 @@ class Boton(tk.Canvas):
         self.bind("<Leave>", lambda _e: self._cambiar("normal"))
         self.bind("<ButtonPress-1>", lambda _e: self._cambiar("presionado"))
         self.bind("<ButtonRelease-1>", self._soltar)
+        self.config(takefocus=1)
+        self.bind("<FocusIn>", lambda _e: self._dibujar())
+        self.bind("<FocusOut>", lambda _e: self._dibujar())
+        for tecla in ("<Return>", "<space>"):
+            self.bind(tecla, lambda _e: self.comando() if self.activo and self.comando else None)
 
     def _cambiar(self, estado: str) -> None:
         self.estado = estado
@@ -2437,7 +2455,7 @@ class Boton(tk.Canvas):
             fondo = {"normal": base, "hover": mezclar(base, "#000000", .10), "presionado": mezclar(base, "#000000", .22)}[self.estado]
             return fondo, fondo, "#FFFFFF"
         fondo = {"normal": "#FFFFFF" if not self.suave else "#ECECF1", "hover": "#F0F0F5", "presionado": "#E4E4EA"}[self.estado]
-        return fondo, (fondo if self.suave else T.LINEA), (T.PELIGRO if self.peligro else (T.TEXTO if not self.suave else T.ACENTO))
+        return fondo, (fondo if self.suave else T.LINEA), (T.PELIGRO if self.peligro else (T.TEXTO if not self.suave else T.ACENTO_OSC))
 
     def _dibujar(self) -> None:
         self.delete("all")
@@ -2447,6 +2465,8 @@ class Boton(tk.Canvas):
         fondo, borde, texto = self._colores()
         rrect(self, 1, 1, w - 1, h - 1, px(9), fill=fondo, outline=borde)
         self.create_text(w / 2, h / 2, text=self.texto, fill=texto, font=self.fuente)
+        if _tiene_foco(self):       # anillo de foco para quien navega con el teclado
+            rrect(self, 1, 1, w - 1, h - 1, px(9), fill="", outline=T.ACENTO_OSC, width=px(2.5))
 
     def habilitar(self, si: bool) -> None:
         self.activo = si
@@ -2463,7 +2483,7 @@ class Etiqueta(tk.Canvas):
         h = px(tam + 10)
         super().__init__(master, width=w, height=h, bg=fondo, highlightthickness=0, bd=0)
         rrect(self, 0, 0, w - 1, h - 1, h / 2, fill=mezclar(color, "#FFFFFF", .86), outline="")
-        self.create_text(w / 2, h / 2, text=texto, fill=color, font=f)
+        self.create_text(w / 2, h / 2, text=texto, fill=oscuro(color), font=f)
 
 
 class Desplazable(tk.Frame):
@@ -2593,10 +2613,26 @@ class Toast(tk.Canvas):
 
 def tarjeta(master, relleno: int = 14) -> tk.Frame:
     """Tarjeta blanca con borde fino; el contenido va en `.cuerpo`."""
-    t = tk.Frame(master, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1, bd=0)
-    t.cuerpo = tk.Frame(t, bg=T.TARJETA)
-    t.cuerpo.pack(fill="both", expand=True, padx=px(relleno), pady=px(relleno))
-    return t
+    sombra = tk.Frame(master, bg=T.SOMBRA, bd=0)          # franja inferior: sombra sutil (shadow-sm)
+    t = tk.Frame(sombra, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1, bd=0)
+    t.pack(fill="both", expand=True, pady=(0, px(2)))
+    sombra.cuerpo = tk.Frame(t, bg=T.TARJETA)
+    sombra.cuerpo.pack(fill="both", expand=True, padx=px(relleno), pady=px(relleno))
+    return sombra
+
+
+def estado_vacio(master, titulo: str, texto: str, fondo: str = T.FONDO, ancho: int = 360) -> tk.Frame:
+    """Pantalla vacía que orienta: icono, qué pasa y qué hacer (en vez de dejar un hueco en blanco)."""
+    f = tk.Frame(master, bg=fondo)
+    c = tk.Canvas(f, width=px(64), height=px(64), bg=fondo, highlightthickness=0)
+    c.pack(pady=(px(14), px(8)))
+    c.create_oval(px(2), px(2), px(62), px(62), fill=T.ACENTO_CLARO, outline="")
+    c.create_line(px(20), px(42), px(20), px(30), px(44), px(30), px(44), px(24), fill=T.ACENTO, width=px(3), smooth=True, capstyle="round")
+    c.create_oval(px(15), px(40), px(25), px(50), outline=T.ACENTO, width=px(3))
+    c.create_oval(px(40), px(15), px(50), px(25), fill=T.ACENTO, outline=T.ACENTO)
+    tk.Label(f, text=titulo, font=F(15, True), bg=fondo, fg=T.TEXTO).pack()
+    tk.Label(f, text=texto, font=F(13), bg=fondo, fg=T.SUAVE, wraplength=px(ancho), justify="center").pack(pady=(px(4), px(14)))
+    return f
 
 
 def etiqueta(master, texto: str = "", tam: float = 13, negrita: bool = False, color: str = T.TEXTO, fondo: str = T.TARJETA,
@@ -2632,7 +2668,11 @@ class MapaCanvas(tk.Canvas):
         self._arrastre = None
         self._mov = 0
         self._listo = False
-        self._huellas: list[tuple[str, float, float, float]] = []
+        self._huellas: list[tuple[str, str, float, float]] = []
+        self._muestras: list[tuple[float, float, float]] = []   # historial del arrastre, para la inercia
+        self._inercia: tuple[float, float] | None = None
+        self.pulso: tuple[float, float] | None = None          # círculo que late al llegar al destino
+        self._hud_t0: float | None = None
         self.bind("<Configure>", self._al_cambiar_tamano)
         self.bind("<ButtonPress-1>", self._presionar)
         self.bind("<B1-Motion>", self._arrastrar)
@@ -2721,6 +2761,8 @@ class MapaCanvas(tk.Canvas):
     # ---- ratón
     def _presionar(self, e) -> None:
         self._mov = 0
+        self._inercia = None
+        self._muestras = [(time.monotonic(), e.x, e.y)]
         self._arrastre = (e.x, e.y, self.vista[0], self.vista[1])
         for item in self.find_withtag("current"):
             for t in self.gettags(item):
@@ -2736,6 +2778,7 @@ class MapaCanvas(tk.Canvas):
             return
         x0, y0, cx, cy = self._arrastre
         self._mov = max(self._mov, abs(e.x - x0) + abs(e.y - y0))
+        self._muestras = (self._muestras + [(time.monotonic(), e.x, e.y)])[-6:]
         if self._mov > 4:
             s = self.base * self.vista[2]
             self.vista[0] = self.meta[0] = cx - (e.x - x0) / s
@@ -2744,6 +2787,14 @@ class MapaCanvas(tk.Canvas):
             self.redibujar()
 
     def _soltar(self, e) -> None:
+        if self._arrastre and self._mov > 4 and len(self._muestras) >= 2:
+            # el mapa sigue un poco con la velocidad del dedo (inercia), como una página que se lanza
+            t0, x0, y0 = self._muestras[0]
+            t1, x1, y1 = self._muestras[-1]
+            dt = max(t1 - t0, 1e-3)
+            vx, vy = (x1 - x0) / dt * 0.033, (y1 - y0) / dt * 0.033
+            if time.monotonic() - t1 < 0.08 and math.hypot(vx, vy) > 2:
+                self._inercia = (vx, vy)
         if self._arrastre and self._mov <= 4:
             c = self._objeto_en(e.x, e.y)
             if c and c[0] == "ciudad" and self.al_click_ciudad:
@@ -2757,7 +2808,7 @@ class MapaCanvas(tk.Canvas):
         for tipo, ident, x, y in self._huellas:
             d = math.hypot(sx - x, sy - y)
             if d < dist:
-                mejor, dist = (tipo, ident), d
+                mejor, dist = (tipo, ident, x, y), d
         return mejor
 
     def _pasar(self, e) -> None:
@@ -2770,6 +2821,8 @@ class MapaCanvas(tk.Canvas):
         self.config(cursor="hand2" if o else "")
         if not o:
             return
+        r = px(11)
+        self.create_oval(o[2] - r, o[3] - r, o[2] + r, o[3] + r, outline=T.ACENTO, width=px(2.5), tags="tip")
         d = self.app.d
         if o[0] == "ciudad":
             c = next((c for c in d.ciudades if c.id == o[1]), None)
@@ -2934,9 +2987,21 @@ class MapaCanvas(tk.Canvas):
                     self.create_oval(x - r, y - r, x + r, y + r, fill=mezclar(col, t["tierra"], .72), outline="", tags="din")
                 r = px(9 if sel else 7.5)
                 self.create_oval(x - r, y - r, x + r, y + r, fill=col, outline="#FFFFFF", width=px(2.2), tags="din")
-                self.create_rectangle(x - px(3.6), y - px(2), x + px(3.6), y + px(2.4), fill="#FFFFFF", outline="", tags="din")
+                if c.estado == "en_ruta":          # flecha
+                    self.create_polygon(x, y - px(4), x + px(3.6), y + px(3), x, y + px(1.2), x - px(3.6), y + px(3), fill="#FFFFFF", outline="", tags="din")
+                elif c.estado == "descanso":       # pausa
+                    for dx in (-2.2, 1.0):
+                        self.create_rectangle(x + px(dx), y - px(3), x + px(dx + 1.4), y + px(3), fill="#FFFFFF", outline="", tags="din")
+                else:                              # visto bueno
+                    self.create_line(x - px(3.4), y, x - px(1), y + px(2.6), x + px(3.6), y - px(2.6), fill="#FFFFFF", width=px(2), tags="din")
                 if sel:
                     self._texto_con_halo_din(x, y - px(16), c.nombre, F(12, True), T.TEXTO if not self.oscuro else t["texto"], t["halo"])
+        if self.pulso:
+            x, y = self._p(*self.pulso)
+            for k in range(3):
+                f = (self.fase * 0.7 + k / 3) % 1.0
+                r = px(8 + 46 * f)
+                self.create_oval(x - r, y - r, x + r, y + r, outline=mezclar(T.OK, t["tierra"], f), width=px(3 * (1 - f) + 0.6), tags="din")
         if self.vehiculo:
             lat, lon, rumbo = self.vehiculo
             x, y = self._p(lat, lon)
@@ -2993,7 +3058,25 @@ class MapaCanvas(tk.Canvas):
         self._boton_circular(x, y - px(150), r, "tema", lambda: self.poner_tema(not self.oscuro))
         if self.vehiculo is not None and not self.seguir:
             self._boton_circular(x, y - px(196), r, "seguir", self._volver_a_seguir)
+        self._dibujar_escala(w, h)
         self._dibujar_hud(w, h)
+
+    def _dibujar_escala(self, w: int, h: int) -> None:
+        """Regla de distancias (km), útil para ver cuánto mide un trayecto en el mapa."""
+        lat, _ = self._inversa(w / 2, h / 2)
+        m_px = 6378137 * math.cos(math.radians(lat)) / (self.base * self.vista[2])
+        for km in (1000, 500, 200, 100, 50, 20, 10, 5, 2, 1):
+            largo = km * 1000 / m_px
+            if largo <= px(150):
+                break
+        x1, y = w - px(76), h - px(22)
+        x0 = x1 - largo
+        col = "#FFFFFF" if self.oscuro else T.TEXTO
+        halo = self.tema["mar"] if self.oscuro else "#FFFFFF"
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            self.create_text(x1 - largo / 2 + dx, y - px(10) + dy, text=f"{km} km", fill=halo, font=F(11, True), tags="ui")
+        self.create_text(x1 - largo / 2, y - px(10), text=f"{km} km", fill=col, font=F(11, True), tags="ui")
+        self.create_line(x0, y - px(4), x0, y, x1, y, x1, y - px(4), fill=col, width=px(2), tags="ui")
 
     def _volver_a_seguir(self) -> None:
         self.seguir = True
@@ -3001,11 +3084,18 @@ class MapaCanvas(tk.Canvas):
     def _dibujar_hud(self, w: int, h: int) -> None:
         hud = self.hud
         if not hud:
+            self._hud_t0 = None
             return
+        if self._hud_t0 is None:
+            self._hud_t0 = time.monotonic()
+        p = min(1.0, (time.monotonic() - self._hud_t0) / 0.32)
+        p = 1 - (1 - p) ** 3                          # aparece deslizando desde su borde y frena suave
+        sombra = mezclar(self.tema["mar"], "#000000", .28)
         if hud.get("titulo"):
             f1, f2 = F(20, True), F(13)
             ancho = min(w - px(100), max(px(360), tkfont.Font(font=f1).measure(hud["titulo"]) + px(110)))
-            x0, y0 = px(24), px(20)
+            x0, y0 = px(24), px(20) - (1 - p) * px(110)
+            rrect(self, x0 + px(2), y0 + px(5), x0 + ancho + px(2), y0 + px(81), px(16), fill=sombra, outline="", tags="ui")
             rrect(self, x0, y0, x0 + ancho, y0 + px(76), px(16), fill=T.HUD, outline="", tags="ui")
             self.create_oval(x0 + px(16), y0 + px(16), x0 + px(60), y0 + px(60), fill=hud.get("color", T.ACENTO), outline="", tags="ui")
             self.create_text(x0 + px(38), y0 + px(38), text=hud.get("icono", "➜"), fill="#FFFFFF", font=F(22, True), tags="ui")
@@ -3015,7 +3105,8 @@ class MapaCanvas(tk.Canvas):
             ancho = min(w - px(100), px(620))
             alto = px(112)
             x0 = (w - ancho) / 2 - px(30)
-            y0 = h - alto - px(22)
+            y0 = h - alto - px(22) + (1 - p) * px(160)
+            rrect(self, x0 + px(2), y0 + px(5), x0 + ancho + px(2), y0 + alto + px(5), px(18), fill=sombra, outline="", tags="ui")
             rrect(self, x0, y0, x0 + ancho, y0 + alto, px(18), fill=T.HUD, outline="", tags="ui")
             e = hud["estado"]
             self.create_text(x0 + px(24), y0 + px(28), text=e["llegada"], anchor="w", fill="#FFFFFF", font=F(24, True), tags="ui")
@@ -3041,6 +3132,13 @@ class MapaCanvas(tk.Canvas):
                 return
             if self.winfo_ismapped() and self._listo:
                 self.fase += 0.033
+                if self._inercia:
+                    vx, vy = self._inercia
+                    s = self.base * self.vista[2]
+                    self.vista[0] = self.meta[0] = self.vista[0] - vx / s
+                    self.vista[1] = self.meta[1] = self.vista[1] + vy / s
+                    self._inercia = (vx * 0.936, vy * 0.936) if math.hypot(vx, vy) > 0.4 else None
+                    self.redibujar()
                 v, m = self.vista, self.meta
                 if self.seguir and self.vehiculo:
                     x, y = self._merc(self.vehiculo[0], self.vehiculo[1])
@@ -3079,6 +3177,14 @@ def _rumbo(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def _hora(t: datetime) -> str:
     return t.strftime("%H:%M")
+
+
+_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def _fecha_hora(t: datetime) -> str:
+    """'1 dic, 14:30': el mes escrito evita confundir día y mes (01/12 puede ser 1 de diciembre o 12 de enero)."""
+    return f"{t.day} {_MESES[t.month - 1]}, {t.strftime('%H:%M')}"
 
 
 class PaginaViaje(tk.Frame):
@@ -3138,9 +3244,8 @@ class PaginaViaje(tk.Frame):
 
         self.res = tk.Frame(marco, bg=T.FONDO)
         self.res.pack(fill="x", pady=(14, 0))
-        self.vacio = etiqueta(self.res, "Elige origen y destino, o toca dos ciudades en el mapa.", 13, color=T.SUAVE, fondo=T.FONDO,
-                              wraplength=px(380), justify="left")
-        self.vacio.pack(anchor="w")
+        self.vacio = estado_vacio(self.res, "Aún no hay rutas", "Elige origen y destino, o toca dos ciudades en el mapa. Luego pulsa Buscar rutas.")
+        self.vacio.pack(fill="x")
         self._siguiente_toque = "origen"
         for c in (self.c_origen, self.c_destino):
             c.bind("<<ComboboxSelected>>", lambda _e: self._previsualizar())
@@ -3173,7 +3278,7 @@ class PaginaViaje(tk.Frame):
     def _info_combustible(self) -> None:
         v = buscar_vehiculo(self.app.d, self.ids_vehiculo.get(self.c_vehiculo.get(), ""))
         if not v:
-            self.info_comb.config(text="Agrega un vehículo en Datos para calcular el combustible.")
+            self.info_comb.config(text="No hay vehículos activos. Agrega uno en Datos para calcular el combustible.")
         elif not self.app.fav.hay():
             self.info_comb.config(text=f"{v.categoria.title()} · {v.km_por_galon:.0f} km/gal · {v.combustible}.\n"
                                        "Elige tu gasolinera favorita (arriba a la derecha) para calcular el combustible.")
@@ -3225,15 +3330,15 @@ class PaginaViaje(tk.Frame):
         self.aviso.config(text="")
         o, t = self._id(self.c_origen), self._id(self.c_destino)
         if not o or not t:
-            self.aviso.config(text="Elige el origen y el destino de la lista.")
+            self.aviso.config(text="Faltan datos. Elige el origen y el destino de la lista.")
             return
         if not self.app.fav.hay():
-            self.aviso.config(text="Primero elige tu gasolinera favorita: el combustible se calcula solo con su precio.")
+            self.aviso.config(text="Falta la gasolinera favorita. El combustible se calcula con su precio. Elígela arriba a la derecha.")
             self.app.pedir_favorita()
             return
         v = buscar_vehiculo(self.app.d, self.ids_vehiculo.get(self.c_vehiculo.get(), ""))
         if v is None:
-            self.aviso.config(text="Elige un vehículo activo.")
+            self.aviso.config(text="Falta el vehículo. Elige uno activo de la lista o agrégalo en Datos.")
             return
         try:
             self.analisis = analizar(self.app.d, o, t, v, self.app.fav)
@@ -3256,9 +3361,8 @@ class PaginaViaje(tk.Frame):
     def _limpiar_resultados(self) -> None:
         for w in self.res.winfo_children():
             w.destroy()
-        self.vacio = etiqueta(self.res, "Elige origen y destino, o toca dos ciudades en el mapa.", 13, color=T.SUAVE, fondo=T.FONDO,
-                              wraplength=px(380), justify="left")
-        self.vacio.pack(anchor="w")
+        self.vacio = estado_vacio(self.res, "Aún no hay rutas", "Elige origen y destino, o toca dos ciudades en el mapa. Luego pulsa Buscar rutas.")
+        self.vacio.pack(fill="x")
 
     def _construir_resultados(self) -> None:
         for w in self.res.winfo_children():
@@ -3267,27 +3371,41 @@ class PaginaViaje(tk.Frame):
         mejor_t = min(o.resumen.minutos for o in ops.values())
         mejor_c = min(o.resumen.total for o in ops.values())
         mejor_k = min(o.resumen.km for o in ops.values())
-        etiqueta(self.res, "Rutas disponibles", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(0, 8))
-        self.tarjetas: dict[str, tk.Frame] = {}
+        # rutas con el mismo camino se muestran juntas: tres tarjetas iguales solo estorban
+        self.grupos: dict[str, list[str]] = {}
+        por_camino: dict[tuple, str] = {}
         for clave in ("rapida", "economica", "corta"):
-            op = ops[clave]
+            k = tuple(ops[clave].camino.nodos)
+            rep = por_camino.setdefault(k, clave)
+            self.grupos.setdefault(rep, []).append(clave)
+        etiqueta(self.res, "Rutas disponibles" if len(self.grupos) > 1 else "Ruta recomendada", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(0, 8))
+        self.tarjetas: dict[str, tk.Frame] = {}
+        for rep, claves in self.grupos.items():
+            op = ops[rep]
             r = op.resumen
+            if len(claves) == 3:
+                titulo = "Mejor opción en todo"
+            else:
+                titulo = " y ".join(NOMBRE_OPCION[c] if i == 0 else NOMBRE_OPCION[c].lower() for i, c in enumerate(claves))
             marcas = []
-            if r.minutos == mejor_t:
-                marcas.append(("Más rápida", COLOR_OPCION["rapida"]))
-            if r.total == mejor_c:
-                marcas.append(("Más barata", COLOR_OPCION["economica"]))
-            if r.km == mejor_k:
-                marcas.append(("Más corta", COLOR_OPCION["corta"]))
-            t = tk.Frame(self.res, bg=T.TARJETA, highlightthickness=2, highlightbackground=T.LINEA, bd=0, cursor="hand2")
+            if len(claves) == 1:
+                if r.minutos == mejor_t:
+                    marcas.append(("Más rápida", COLOR_OPCION["rapida"]))
+                if r.total == mejor_c:
+                    marcas.append(("Más barata", COLOR_OPCION["economica"]))
+                if r.km == mejor_k:
+                    marcas.append(("Más corta", COLOR_OPCION["corta"]))
+            t = tk.Frame(self.res, bg=T.TARJETA, highlightthickness=2, highlightbackground=T.LINEA, bd=0, cursor="hand2", takefocus=1)
             t.pack(fill="x", pady=(0, px(8)))
-            barra = tk.Frame(t, bg=COLOR_OPCION[clave], width=px(6))
+            t.bind("<Return>", lambda _e, c=rep: self._seleccionar(c))
+            t.bind("<space>", lambda _e, c=rep: self._seleccionar(c))
+            barra = tk.Frame(t, bg=COLOR_OPCION[rep], width=px(6))
             barra.pack(side="left", fill="y")
             cuerpo = tk.Frame(t, bg=T.TARJETA)
             cuerpo.pack(side="left", fill="both", expand=True, padx=px(12), pady=px(10))
             sup = tk.Frame(cuerpo, bg=T.TARJETA)
             sup.pack(fill="x")
-            etiqueta(sup, NOMBRE_OPCION[clave], 13, True, color=COLOR_OPCION[clave]).pack(side="left")
+            etiqueta(sup, titulo, 13, True, color=oscuro(COLOR_OPCION[rep])).pack(side="left")
             etiqueta(sup, pesos(r.total), 17, True).pack(side="right")
             med = tk.Frame(cuerpo, bg=T.TARJETA)
             med.pack(fill="x", pady=(2, 0))
@@ -3300,10 +3418,14 @@ class PaginaViaje(tk.Frame):
                 chips.pack(fill="x", pady=(6, 0))
                 for texto, color in marcas:
                     Etiqueta(chips, texto, color).pack(side="left", padx=(0, 6))
-            self._enlazar(t, clave)
-            self.tarjetas[clave] = t
+            self._enlazar(t, rep)
+            self.tarjetas[rep] = t
+        if len(self.grupos) == 1:
+            etiqueta(self.res, "Las tres rutas coinciden: es la más rápida, la más corta y la más económica.", 12, color=T.SUAVE, fondo=T.FONDO,
+                     wraplength=px(380), justify="left", anchor="w").pack(fill="x", pady=(0, 6))
         self.detalle = tk.Frame(self.res, bg=T.FONDO)
         self.detalle.pack(fill="x")
+        self.sel = next(r for r, g in self.grupos.items() if self.sel in g)
         self._seleccionar(self.sel, ajustar=True)
 
     def _enlazar(self, w, clave: str) -> None:
@@ -3314,12 +3436,13 @@ class PaginaViaje(tk.Frame):
     def _seleccionar(self, clave: str, ajustar: bool = False) -> None:
         if self.viaje:
             return
+        clave = next((r for r, g in self.grupos.items() if clave in g), clave)
         self.sel = clave
         for k, t in self.tarjetas.items():
             t.config(highlightbackground=COLOR_OPCION[k] if k == clave else T.LINEA)
         ops = self._opciones()
         rutas = []
-        orden = [k for k in ("corta", "economica", "rapida") if k != clave] + [clave]
+        orden = [k for k in self.grupos if k != clave] + [clave]
         for k in orden:
             ids = ops[k].camino.nodos
             rutas.append({"pts": _pts(self.app.d, ids), "ids": ids, "color": COLOR_OPCION[k], "ancho": 7, "sel": k == clave})
@@ -3393,7 +3516,7 @@ class PaginaViaje(tk.Frame):
             ic = tk.Canvas(f, width=px(26), height=px(26), bg=T.TARJETA, highlightthickness=0)
             ic.pack(side="left", anchor="n")
             ic.create_oval(1, 1, px(25), px(25), fill=mezclar(col, "#FFFFFF", .85), outline="")
-            ic.create_text(px(13), px(13), text=ico, fill=col, font=F(13, True))
+            ic.create_text(px(13), px(13), text=ico, fill=oscuro(col), font=F(13, True))
             etiqueta(f, s, 12, anchor="w", justify="left", wraplength=px(320)).pack(side="left", fill="x", expand=True, padx=(px(10), 0))
 
     # ---- navegación (recorrido simulado)
@@ -3424,6 +3547,7 @@ class PaginaViaje(tk.Frame):
         if self.viaje:
             self.viaje = None
             self.mapa.vehiculo = None
+            self.mapa.pulso = None
             self.mapa.hud = None
             self.mapa.seguir = False
             if self.analisis:
@@ -3465,6 +3589,7 @@ class PaginaViaje(tk.Frame):
             if v["fin"]:
                 destino = _nombre_ciudad(d, v["nodos"][-1])
                 r = v["resumen"]
+                self.mapa.pulso = (lat, lon)
                 hud = {"titulo": f"¡Llegaste a {destino}!", "sub": f"{r.km:.0f} km en {horas(r.minutos)} · {pesos(r.total)} en total",
                        "icono": "✓", "color": T.OK,
                        "estado": {"llegada": "Viaje terminado", "detalle": f"Costo: {pesos(r.peajes and r.costo_peajes)} de peajes + {pesos(r.costo_combustible)} de combustible",
@@ -3535,14 +3660,14 @@ class PaginaConductores(tk.Frame):
         self.c_destino.bind("<<ComboboxSelected>>", lambda _e: self.actualizar())
         fila = tk.Frame(busc.cuerpo, bg=T.TARJETA)
         fila.pack(fill="x", pady=(10, 0))
-        Boton(fila, "Buscar el más cercano", self.actualizar, primario=True, alto=40).pack(side="left", fill="x", expand=True)
-        Boton(fila, "Quitar", self._quitar_destino, alto=40, suave=True).pack(side="left", padx=(px(8), 0))
+        Boton(fila, "Buscar conductor más cercano", self.actualizar, primario=True, alto=40).pack(side="left", fill="x", expand=True)
+        Boton(fila, "Limpiar", self._quitar_destino, alto=40, suave=True).pack(side="left", padx=(px(8), 0))
 
         sim = tarjeta(marco)
         sim.pack(fill="x", pady=(px(12), 0))
         sup = tk.Frame(sim.cuerpo, bg=T.TARJETA)
         sup.pack(fill="x")
-        etiqueta(sup, "Simulación", 13, True).pack(side="left")
+        etiqueta(sup, "Hora simulada", 13, True).pack(side="left")
         self.reloj = etiqueta(sup, "", 13, True, color=T.ACENTO)
         self.reloj.pack(side="right")
         etiqueta(sim.cuerpo, "Minutos que avanza cada paso", 12, color=T.SUAVE, anchor="w").pack(fill="x", pady=(10, 4))
@@ -3551,7 +3676,7 @@ class PaginaConductores(tk.Frame):
                    lambda v: self.paso.set(v)).pack(fill="x")
         f3 = tk.Frame(sim.cuerpo, bg=T.TARJETA)
         f3.pack(fill="x", pady=(8, 0))
-        self.b_play = Boton(f3, "▶  En vivo", self.alternar, primario=True, alto=38)
+        self.b_play = Boton(f3, "▶  Simular en vivo", self.alternar, primario=True, alto=38)
         self.b_play.pack(side="left", fill="x", expand=True)
         Boton(f3, "Avanzar un paso", self.avanzar, alto=38).pack(side="left", padx=(px(8), 0))
         self.registro = tk.Frame(sim.cuerpo, bg=T.TARJETA)
@@ -3591,7 +3716,7 @@ class PaginaConductores(tk.Frame):
     def actualizar(self, ajustar: bool = True) -> None:
         d, ahora = self.app.d, self.app.ahora
         dest = self._destino()
-        self.reloj.config(text=seguimiento.formato_hora(ahora))
+        self.reloj.config(text=_fecha_hora(ahora))
         filas = []
         for c in d.conductores:
             if not c.activo:
@@ -3604,8 +3729,7 @@ class PaginaConductores(tk.Frame):
         for w in self.lista.winfo_children():
             w.destroy()
         if not filas:
-            etiqueta(self.lista, "No hay conductores activos. Agrégalos en Datos → Conductores.", 13, color=T.SUAVE, fondo=T.FONDO,
-                     wraplength=px(380), justify="left").pack(anchor="w")
+            estado_vacio(self.lista, "No hay conductores", "Agrega conductores en Datos, sección Conductores, y aquí verás dónde están.").pack(fill="x")
         primero = True
         for c, p, e in filas:
             es_cercano = bool(dest and e and e.ok and c.estado != "descanso" and primero)
@@ -3668,7 +3792,7 @@ class PaginaConductores(tk.Frame):
                 der = tk.Frame(cuerpo, bg=T.TARJETA)
                 der.pack(side="right", anchor="n")
                 etiqueta(der, horas(e.minutos), 14, True, anchor="e").pack(anchor="e")
-                etiqueta(der, "llega " + seguimiento.formato_hora(e.llegada), 11, color=T.SUAVE, anchor="e").pack(anchor="e")
+                etiqueta(der, "llega " + _fecha_hora(e.llegada), 11, color=T.SUAVE, anchor="e").pack(anchor="e")
                 etiqueta(der, f"{e.km:.0f} km", 11, color=T.SUAVE, anchor="e").pack(anchor="e")
             else:
                 etiqueta(medio, e.error, 11, color=T.PELIGRO, anchor="w", justify="left", wraplength=px(240)).pack(fill="x")
@@ -3698,7 +3822,7 @@ class PaginaConductores(tk.Frame):
 
     def alternar(self) -> None:
         self.corriendo = not self.corriendo
-        self.b_play.poner("⏸  Pausar" if self.corriendo else "▶  En vivo")
+        self.b_play.poner("⏸  Pausar" if self.corriendo else "▶  Simular en vivo")
         if self.corriendo:
             self._paso_vivo()
 
@@ -3879,9 +4003,13 @@ def _icono(c: "tk.Canvas", clave: str, x: float, y: float, col: str) -> None:
 
 
 class ItemNav(tk.Canvas):
-    def __init__(self, master, clave: str, texto: str, comando) -> None:
-        super().__init__(master, height=px(38), bg=T.LATERAL, highlightthickness=0, bd=0, cursor="hand2")
-        self.clave, self.texto, self.comando = clave, texto, comando
+    def __init__(self, master, clave: str, texto: str, comando, atajo: str = "") -> None:
+        super().__init__(master, height=px(38), bg=T.LATERAL, highlightthickness=0, bd=0, cursor="hand2", takefocus=1)
+        self.clave, self.texto, self.comando, self.atajo = clave, texto, comando, atajo
+        self.bind("<FocusIn>", lambda _e: self.dibujar())
+        self.bind("<FocusOut>", lambda _e: self.dibujar())
+        for tecla in ("<Return>", "<space>"):
+            self.bind(tecla, lambda _e: self.comando())
         self.activo = self.hover = False
         self.bind("<Configure>", lambda _e: self.dibujar())
         self.bind("<Enter>", lambda _e: self._h(True))
@@ -3903,9 +4031,13 @@ class ItemNav(tk.Canvas):
             rrect(self, 2, 1, w - 2, h - 1, px(9), fill=T.ACENTO, outline="")
         elif self.hover:
             rrect(self, 2, 1, w - 2, h - 1, px(9), fill="#DCDCE3", outline="")
+        if _tiene_foco(self) and not self.activo:      # foco de teclado visible
+            rrect(self, 2, 1, w - 2, h - 1, px(9), fill="", outline=T.ACENTO, width=px(2))
         col = "#FFFFFF" if self.activo else T.SUAVE
         _icono(self, self.clave, px(24), h / 2, col)
         self.create_text(px(46), h / 2, text=self.texto, anchor="w", fill="#FFFFFF" if self.activo else T.TEXTO, font=F(14, self.activo))
+        if self.atajo:
+            self.create_text(w - px(14), h / 2, text=self.atajo, anchor="e", fill="#DCE9FF" if self.activo else T.TENUE, font=F(11))
 
 
 class App(tk.Tk):
@@ -3948,12 +4080,13 @@ class App(tk.Tk):
         self.titulo.pack(side="left", padx=px(22))
         self.b_guardar = Boton(self.barra, "Guardar", self.guardar, alto=34, ancho=96, suave=True, fondo=T.TARJETA)
         self.b_guardar.pack(side="right", padx=(px(8), px(20)))
-        pill = tk.Frame(self.barra, bg=T.TARJETA)
-        pill.pack(side="right")
-        tk.Label(pill, text="Gasolinera favorita", font=F(13), bg=T.TARJETA, fg=T.SUAVE).pack(side="left", padx=(0, px(8)))
+        self.pill = tk.Frame(self.barra, bg=T.TARJETA, highlightthickness=2, highlightbackground=T.TARJETA)
+        self.pill.pack(side="right")
+        self.etq_fav = tk.Label(self.pill, text="Gasolinera favorita", font=F(13), bg=T.TARJETA, fg=T.SUAVE)
+        self.etq_fav.pack(side="left", padx=(px(6), px(8)))
         self.var_fav = tk.StringVar()
-        self.c_fav = ttk.Combobox(pill, textvariable=self.var_fav, state="readonly", width=13, font=F(13))
-        self.c_fav.pack(side="left")
+        self.c_fav = ttk.Combobox(self.pill, textvariable=self.var_fav, state="readonly", width=13, font=F(13))
+        self.c_fav.pack(side="left", padx=(0, px(2)), pady=px(2))
         self.c_fav.bind("<<ComboboxSelected>>", lambda _e: self.elegir_favorita())
         self.contenedor = tk.Frame(derecha, bg=T.FONDO)
         self.contenedor.pack(fill="both", expand=True)
@@ -3974,9 +4107,11 @@ class App(tk.Tk):
             p = clase(self, self.contenedor)
             p.place(relx=0, rely=0, relwidth=1, relheight=1)
             self.paginas[clave] = p
-            item = ItemNav(self.lateral, clave, p.nombre, lambda k=clave: self.ir(k))
+            n = len(self.items) + 1
+            item = ItemNav(self.lateral, clave, p.nombre, lambda k=clave: self.ir(k), f"⌘{n}" if sys.platform == "darwin" else f"Ctrl+{n}")
             item.pack(fill="x", padx=px(10), pady=px(1))
             self.items[clave] = item
+            self.bind_all(f"<{'Command' if sys.platform == 'darwin' else 'Control'}-Key-{n}>", lambda _e, k=clave: self.ir(k))
         tk.Label(self.lateral, text="Universidad Popular del Cesar\nEstructura de datos · Grafos", font=F(11), bg=T.LATERAL, fg=T.TENUE,
                  justify="left").pack(side="bottom", anchor="w", padx=px(20), pady=px(16))
 
@@ -4010,7 +4145,7 @@ class App(tk.Tk):
         return messagebox.askyesno("PERA", texto, parent=self)
 
     def pedir_favorita(self) -> None:
-        self.toast.mostrar("Elige tu gasolinera favorita para calcular el combustible", T.AVISO)
+        self.toast.mostrar("Elige tu gasolinera favorita para calcular el combustible", "#8A5A00")
         self.c_fav.focus_set()
         self.after(150, lambda: self.c_fav.event_generate("<Down>"))
 
@@ -4022,6 +4157,9 @@ class App(tk.Tk):
         self.b_guardar.poner("● Guardar" if self.modificado else "Guardar")
         self.b_guardar.primario = self.modificado
         self.b_guardar._dibujar()
+        falta = not self.fav.hay() or not self.var_fav.get()      # sin favorita no hay costo de combustible: se avisa en ámbar
+        self.pill.config(highlightbackground=T.AVISO if falta else T.TARJETA)
+        self.etq_fav.config(text="Elige gasolinera favorita" if falta else "Gasolinera favorita", fg=T.TEXTO if falta else T.SUAVE)
         for p in getattr(self, "paginas", {}).values():
             p.refrescar()
 
@@ -4037,7 +4175,7 @@ class App(tk.Tk):
             except OSError as e:
                 self.avisar(f"No se pudo recordar la favorita: {e}", True)
             self.mensaje(f"Gasolinera favorita: {self.fav.marca}")
-            self.paginas["viajar"]._info_combustible()
+            self.refrescar_todo()
             self.focus_set()
 
     def guardar(self) -> bool:
