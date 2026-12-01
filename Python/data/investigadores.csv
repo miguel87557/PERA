@@ -1,5 +1,5 @@
-# Integrantes de cada grupo. Completa el nombre completo de cada estudiante desde el CRUD.
+# Integrantes del grupo 5.
 id,nombre,iniciales,grupo,activo
-I01,Estudiante MG,MG,G01,1
-I02,Estudiante MJ,MJ,G01,1
-I03,Estudiante JA,JA,G01,1
+I01,Miguel Ángel Gutiérrez López,MG,G01,1
+I02,Mario Andrés Jiménez Arango,MJ,G01,1
+I03,Juan Sebastián Ávila,JA,G01,1
