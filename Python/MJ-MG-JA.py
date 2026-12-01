@@ -7,7 +7,8 @@ Programa en Python. Al ejecutarlo se abre la ventana de la interfaz (Tkinter, no
   python MJ-MG-JA.py A                 ventana con los datos reales (B = sistema vacío)
   python MJ-MG-JA.py --consola         menú de consola, sin ventana
   streamlit run MJ-MG-JA.py            dashboard web opcional (necesita: pip install -r requirements.txt)
-Para ver el mapa de Colombia (Folium, se abre en el navegador):  pip install folium
+El mapa de Colombia se dibuja dentro de la ventana (no necesita internet ni navegador).
+Folium solo se usa en el dashboard web opcional (streamlit).
 Los datos se leen y se guardan en la carpeta data/ (archivos CSV), junto a este archivo.
 Este archivo reúne los módulos del proyecto en uno solo; se genera con tools/generar_entrega.py.
 """
@@ -1743,6 +1744,7 @@ def menu_crud(d: Datos) -> bool:
 try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
+    import tkinter.font as tkfont
 except ImportError:  # Python sin Tk: la consola sigue funcionando
     tk = None
 
@@ -2195,176 +2197,6 @@ class PestanaInvestigadores(PestanaCrud):
 
 # ===================================================================== rutas óptimas
 
-class PestanaOptima(ttk.Frame if tk else object):
-    titulo = "Rutas óptimas"
-
-    def __init__(self, app: "App") -> None:
-        super().__init__(app.cuaderno, padding=8)
-        self.app = app
-        sup = ttk.Frame(self)
-        sup.pack(fill="x")
-        self.origen, self.destino, self.vehiculo = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        ttk.Label(sup, text="Origen:").grid(row=0, column=0, padx=(8, 3), pady=4)
-        self.c_origen = ttk.Combobox(sup, textvariable=self.origen, state="readonly", width=22)
-        self.c_origen.grid(row=0, column=1)
-        ttk.Label(sup, text="Destino:").grid(row=0, column=2, padx=(12, 3))
-        self.c_destino = ttk.Combobox(sup, textvariable=self.destino, state="readonly", width=22)
-        self.c_destino.grid(row=0, column=3)
-        ttk.Label(sup, text="Vehículo:").grid(row=0, column=4, padx=(12, 3))
-        self.c_vehiculo = ttk.Combobox(sup, textvariable=self.vehiculo, state="readonly", width=38)
-        self.c_vehiculo.grid(row=0, column=5)
-        ttk.Button(sup, text="Calcular", command=self.calcular).grid(row=0, column=6, padx=12)
-        ttk.Button(sup, text="Ver mapa de las rutas", command=self.ver_mapa).grid(row=0, column=7)
-
-        cols = ["Criterio", "Km", "Tiempo", "Peajes", "Costo peajes", "Combustible", "Total COP", "Ruta"]
-        self.tabla = ttk.Treeview(self, columns=cols, show="headings", height=4, selectmode="none")
-        for c, a in zip(cols, (110, 60, 90, 60, 100, 100, 100, 420)):
-            self.tabla.heading(c, text=c)
-            self.tabla.column(c, width=a, anchor="center" if c != "Ruta" else "w")
-        self.tabla.pack(fill="x", pady=8)
-        ttk.Label(self, text="Recomendaciones", font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        self.texto = tk.Text(self, height=12, wrap="word", state="disabled", relief="flat", background="#f4f4f4",
-                             font=("Segoe UI", 10), spacing3=4, padx=8, pady=8)
-        self.texto.pack(fill="both", expand=True, pady=(4, 0))
-        self.analisis = None
-
-    def _nombre(self, id_: str) -> str:
-        return next((c.nombre for c in self.app.d.ciudades if c.id == id_), id_)
-
-    def refrescar(self) -> None:
-        ciudades = [f"{c.id} - {c.nombre}" for c in self.app.d.ciudades if c.activo]
-        self.c_origen["values"] = ciudades
-        self.c_destino["values"] = ciudades
-        self.c_vehiculo["values"] = [f"{v.placa} · {v.marca} {v.modelo} ({v.categoria})" for v in self.app.d.vehiculos if v.activo]
-        for var, valores, por_defecto in ((self.origen, ciudades, "BOG"), (self.destino, ciudades, "PEI"), (self.vehiculo, self.c_vehiculo["values"], "")):
-            if var.get() not in valores:
-                var.set(next((v for v in valores if v.startswith(por_defecto)), valores[0] if valores else ""))
-
-    def calcular(self) -> None:
-        if not self.app.fav.hay():
-            return self.app.avisar("Elige tu gasolinera favorita (arriba): el combustible se calcula solo con su precio.", True)
-        try:
-            o, t = self.origen.get().split(" - ")[0], self.destino.get().split(" - ")[0]
-            v = buscar_vehiculo(self.app.d, self.vehiculo.get().split(" · ")[0])
-            if v is None:
-                raise ValueError("Elige un vehículo activo.")
-            a = analizar(self.app.d, o, t, v, self.app.fav)
-        except ValueError as e:
-            return self.app.avisar(str(e), True)
-        self.analisis = a
-        self.tabla.delete(*self.tabla.get_children())
-        for op in (a.corta, a.rapida, a.economica):
-            r = op.resumen
-            self.tabla.insert("", "end", values=(op.criterio, f"{r.km:.0f}", horas(r.minutos), r.peajes, pesos(r.costo_peajes),
-                                                 pesos(r.costo_combustible), pesos(r.total),
-                                                 " → ".join(self._nombre(n) for n in op.camino.nodos)))
-        self.texto.config(state="normal")
-        self.texto.delete("1.0", "end")
-        self.texto.insert("end", f"Vehículo {v.placa} ({v.categoria}, {v.combustible}) con la gasolinera {self.app.fav.marca} "
-                                 f"a {pesos(self.app.fav.precio_galon(self.app.d, v))} por galón.\n\n")
-        for s in a.alertas:
-            self.texto.insert("end", f"•  {s}\n\n")
-        self.texto.config(state="disabled")
-        self.app.mensaje(f"Ruta calculada: {self._nombre(o)} → {self._nombre(t)}")
-
-    def ver_mapa(self) -> None:
-        if self.analisis is None:
-            return self.app.avisar("Primero calcula una ruta.", True)
-        self.app.abrir_mapa(self.analisis)
-
-
-# ===================================================================== seguimiento de conductores
-
-class PestanaSeguimiento(ttk.Frame if tk else object):
-    titulo = "Conductores en ruta"
-
-    def __init__(self, app: "App") -> None:
-        super().__init__(app.cuaderno, padding=8)
-        self.app = app
-        sup = ttk.Frame(self)
-        sup.pack(fill="x")
-        self.hora = ttk.Label(sup, font=("Segoe UI", 10, "bold"))
-        self.hora.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=4)
-        ttk.Label(sup, text="Minutos por paso:").grid(row=1, column=0, padx=(8, 3))
-        self.paso = ttk.Entry(sup, width=6)
-        self.paso.insert(0, "30")
-        self.paso.grid(row=1, column=1)
-        ttk.Button(sup, text="Avanzar", command=self.avanzar).grid(row=1, column=2, padx=8)
-        self.vivo = tk.BooleanVar(value=False)
-        ttk.Checkbutton(sup, text="En vivo (cada 2 s)", variable=self.vivo, command=self._alternar_vivo).grid(row=1, column=3, padx=8)
-        ttk.Label(sup, text="ETA hacia:").grid(row=1, column=4, padx=(20, 3))
-        self.destino = tk.StringVar()
-        self.c_destino = ttk.Combobox(sup, textvariable=self.destino, state="readonly", width=24)
-        self.c_destino.grid(row=1, column=5)
-        ttk.Button(sup, text="Calcular ETA", command=self.refrescar).grid(row=1, column=6, padx=8)
-        ttk.Button(sup, text="Ver mapa", command=self.ver_mapa).grid(row=1, column=7)
-
-        cols = ["Id", "Conductor", "Placa", "Estado", "Dónde está", "Latitud", "Longitud", "ETA", "Llega"]
-        self.tabla = ttk.Treeview(self, columns=cols, show="headings", selectmode="none")
-        for c, a in zip(cols, (50, 150, 70, 90, 220, 80, 80, 110, 100)):
-            self.tabla.heading(c, text=c)
-            self.tabla.column(c, width=a, anchor="center")
-        self.tabla.pack(fill="both", expand=True, pady=8)
-        self.cercano = ttk.Label(self, text="", font=("Segoe UI", 10))
-        self.cercano.pack(anchor="w")
-
-    def _destino_id(self) -> str:
-        return self.destino.get().split(" - ")[0] if self.destino.get() else ""
-
-    def refrescar(self) -> None:
-        d, ahora = self.app.d, self.app.ahora
-        ciudades = [f"{c.id} - {c.nombre}" for c in d.ciudades if c.activo]
-        self.c_destino["values"] = [""] + ciudades
-        self.hora.config(text=f"Hora simulada: {seguimiento.formato_hora(ahora)}")
-        dest = self._destino_id()
-        self.tabla.delete(*self.tabla.get_children())
-        for c in d.conductores:
-            if not c.activo:
-                continue
-            p = seguimiento.posicion(d, c)
-            eta, llega = "", ""
-            if dest:
-                e = seguimiento.calcular_eta(d, c, dest, ahora)
-                eta, llega = (horas(e.minutos), seguimiento.formato_hora(e.llegada)) if e.ok else (e.error, "")
-            self.tabla.insert("", "end", values=(c.id, c.nombre, c.placa, c.estado, p.texto if p.ok else "sin ubicación",
-                                                 f"{p.lat:.4f}" if p.ok else "", f"{p.lon:.4f}" if p.ok else "", eta, llega))
-        texto = ""
-        if dest:
-            cerca = seguimiento.mas_cercanos(d, dest, ahora)
-            if cerca:
-                m = cerca[0]
-                texto = (f"Conductor más cercano a {dest}: {m.conductor.nombre} "
-                         f"({horas(m.eta.minutos)}, llega {seguimiento.formato_hora(m.eta.llegada)}).")
-        self.cercano.config(text=texto)
-
-    def avanzar(self, silencioso: bool = False) -> None:
-        try:
-            minutos = int(_num(self.paso.get(), "Minutos por paso"))
-            if not 1 <= minutos <= 1440:
-                raise ValueError("Los minutos por paso deben estar entre 1 y 1440.")
-        except ValueError as e:
-            self.vivo.set(False)
-            return self.app.avisar(str(e), True)
-        llegadas = seguimiento.avanzar(self.app.d, minutos)
-        self.app.ahora += timedelta(minutes=minutos)
-        self.app.modificado = True
-        self.app.refrescar_todo()
-        if llegadas:
-            self.app.mensaje("  |  ".join(llegadas))
-
-    def _alternar_vivo(self) -> None:
-        if self.vivo.get():
-            self._tick()
-
-    def _tick(self) -> None:
-        if self.vivo.get():
-            self.avanzar(True)
-            self.after(2000, self._tick)
-
-    def ver_mapa(self) -> None:
-        self.app.abrir_mapa(None, self._destino_id() or None)
-
-
 # ===================================================================== estadísticas
 
 class PestanaEstadisticas(ttk.Frame if tk else object):
@@ -2456,43 +2288,1558 @@ class PestanaEstadisticas(ttk.Frame if tk else object):
 
 # ===================================================================== mapa y persistencia
 
-class PestanaMapa(ttk.Frame if tk else object):
-    titulo = "Mapa"
+# ===================================================================== interfaz estilo app de macOS
+# Todo el dibujo (incluido el mapa de Colombia) se hace con Canvas de Tkinter: sin internet, sin navegador y sin librerías.
 
-    def __init__(self, app: "App") -> None:
-        super().__init__(app.cuaderno, padding=16)
+class T:
+    """Colores de la interfaz (claro, al estilo macOS)."""
+    FONDO, LATERAL, TARJETA, LINEA = "#F5F5F7", "#E8E8ED", "#FFFFFF", "#D8D8DE"
+    TEXTO, SUAVE, TENUE = "#1D1D1F", "#6E6E73", "#A1A1A6"
+    ACENTO, ACENTO_OSC, ACENTO_CLARO = "#0A84FF", "#0066D6", "#E5F1FF"
+    OK, AVISO, PELIGRO = "#30B455", "#FF9F0A", "#FF453A"
+    HUD, HUD_TEXTO = "#1C1C1E", "#FFFFFF"
+
+
+COLOR_OPCION = {"rapida": "#0A84FF", "corta": "#AF52DE", "economica": "#30B455"}
+NOMBRE_OPCION = {"rapida": "Más rápida", "corta": "Más corta", "economica": "Más económica"}
+COLOR_ESTADO_COND = {"en_ruta": "#0A84FF", "disponible": "#30B455", "descanso": "#8E8E93"}
+TEXTO_ESTADO_COND = {"en_ruta": "En ruta", "disponible": "Disponible", "descanso": "Descansando"}
+
+MAPA_CLARO = {"mar": "#B9D7EE", "otros": "#E6E3DB", "tierra": "#F7F5EF", "borde": "#BDB8A8", "red": "#C4C4CC",
+              "ciudad": "#FFFFFF", "ciudad_borde": "#6E6E73", "texto": "#3A3A3C", "halo": "#FFFFFF",
+              "pais": "#B0ABA0", "agua": "#7FA6C6"}
+MAPA_OSCURO = {"mar": "#0C1722", "otros": "#1A222C", "tierra": "#27323F", "borde": "#3D4B5C", "red": "#4A5868",
+               "ciudad": "#27323F", "ciudad_borde": "#9AA7B5", "texto": "#DCE3EA", "halo": "#0C1722",
+               "pais": "#55626F", "agua": "#3F5B75"}
+
+# Contornos simplificados (lat, lon) de Colombia y sus vecinos, a partir de Natural Earth (dominio público, escala 1:50 millones).
+# Solo son el dibujo de fondo: las ciudades usan sus coordenadas reales.
+COLOMBIA = [(11.86, -71.32), (11.67, -71.96), (11.2, -72.25), (11.11, -72.45), (10.84, -72.69), (10.49, -72.87), (9.79, -73.01), (9.19, -73.37), (9.17, -73.34), (9.19, -73.19), (9.26, -73.06), (9.24, -73.01), (9.13, -72.96), (9.11, -72.8), (8.63, -72.67), (8.38, -72.42), (8.29, -72.39), (8.09, -72.36), (7.97, -72.45), (7.52, -72.47), (7.42, -72.39), (7.37, -72.21), (7.1, -72.08), (7.03, -72.01), (6.99, -71.89), (7.03, -71.62), (6.99, -71.13), (7.09, -70.74), (6.97, -70.39), (6.95, -70.13), (6.12, -69.43), (6.15, -69.36), (6.1, -69.27), (6.18, -69.09), (6.2, -68.94), (6.16, -68.47), (6.24, -67.94), (6.29, -67.86), (6.24, -67.57), (6.18, -67.48), (6.03, -67.44), (5.93, -67.47), (5.83, -67.58), (5.56, -67.64), (5.27, -67.83), (5.13, -67.8), (4.51, -67.86), (3.86, -67.66), (3.42, -67.31), (3.32, -67.35), (2.89, -67.83), (2.79, -67.86), (2.83, -67.77), (2.79, -67.62), (2.69, -67.57), (2.39, -67.21), (2.27, -67.22), (2.05, -67.11), (2.0, -67.13), (1.36, -66.88), (1.22, -66.88), (1.19, -67.08), (1.7, -67.12), (2.12, -67.4), (2.07, -67.56), (1.79, -67.81), (1.75, -67.94), (1.79, -68.03), (1.96, -68.13), (1.99, -68.19), (1.85, -68.26), (1.72, -68.18), (1.72, -69.32), (1.77, -69.54), (1.71, -69.85), (1.06, -69.85), (1.05, -69.31), (0.86, -69.16), (0.66, -69.15), (0.63, -69.28), (0.73, -69.47), (0.61, -69.81), (0.58, -70.05), (-0.14, -70.07), (-0.32, -69.92), (-0.51, -69.63), (-0.64, -69.59), (-0.76, -69.61), (-0.92, -69.54), (-1.0, -69.45), (-1.2, -69.4), (-4.24, -69.97), (-4.05, -70.17), (-3.88, -70.24), (-3.81, -70.34), (-3.87, -70.53), (-3.78, -70.73), (-2.75, -70.07), (-2.66, -70.1), (-2.41, -70.65), (-2.21, -70.97), (-2.25, -71.11), (-2.31, -71.2), (-2.33, -71.4), (-2.15, -71.75), (-2.33, -71.98), (-2.4, -72.22), (-2.43, -72.4), (-2.35, -72.62), (-2.4, -72.81), (-2.39, -72.94), (-2.28, -73.15), (-2.21, -73.17), (-2.08, -73.13), (-1.83, -73.2), (-1.79, -73.22), (-1.78, -73.35), (-1.69, -73.5), (-1.45, -73.52), (-1.25, -73.66), (-1.2, -73.86), (-1.03, -74.05), (-0.97, -74.25), (-0.85, -74.33), (-0.58, -74.42), (-0.37, -74.62), (-0.3, -74.75), (-0.2, -74.8), (-0.19, -74.94), (-0.05, -75.14), (-0.04, -75.22), (-0.11, -75.28), (0.06, -75.62), (0.09, -75.78), (0.35, -76.07), (0.44, -76.27), (0.41, -76.39), (0.26, -76.43), (0.23, -76.5), (0.27, -76.73), (0.25, -76.83), (0.35, -77.11), (0.39, -77.4), (0.64, -77.47), (0.72, -77.65), (0.84, -77.7), (0.82, -77.83), (1.05, -78.31), (1.28, -78.68), (1.52, -78.89), (1.62, -79.03), (1.75, -78.96), (1.85, -78.79), (1.77, -78.58), (1.92, -78.55), (2.06, -78.63), (2.36, -78.59), (2.48, -78.42), (2.46, -78.34), (2.51, -78.3), (2.51, -78.07), (2.73, -77.88), (2.72, -77.81), (2.88, -77.67), (3.04, -77.69), (3.08, -77.56), (3.34, -77.42), (3.35, -77.36), (3.48, -77.32), (3.91, -77.08), (3.86, -77.17), (3.89, -77.26), (4.04, -77.25), (4.06, -77.28), (3.94, -77.36), (4.06, -77.43), (4.25, -77.41), (4.21, -77.52), (4.26, -77.52), (4.4, -77.35), (4.72, -77.29), (4.84, -77.34), (5.32, -77.37), (5.42, -77.4), (5.54, -77.53), (5.68, -77.33), (5.78, -77.25), (6.18, -77.47), (6.29, -77.47), (6.28, -77.4), (6.58, -77.37), (6.69, -77.44), (6.69, -77.53), (7.14, -77.8), (7.23, -77.9), (7.44, -77.83), (7.54, -77.74), (7.7, -77.76), (7.69, -77.71), (7.54, -77.59), (7.57, -77.54), (7.71, -77.35), (7.84, -77.35), (7.97, -77.2), (8.43, -77.41), (8.5, -77.48), (8.64, -77.39), (8.64, -77.34), (8.49, -77.26), (8.4, -77.13), (8.09, -76.85), (8.03, -76.91), (7.94, -76.9), (7.93, -76.79), (8.0, -76.74), (8.31, -76.77), (8.46, -76.82), (8.57, -76.92), (8.99, -76.28), (9.27, -76.14), (9.37, -76.03), (9.43, -75.91), (9.42, -75.76), (9.45, -75.64), (9.54, -75.6), (9.73, -75.68), (9.99, -75.59), (10.13, -75.6), (10.21, -75.54), (10.24, -75.56), (10.14, -75.71), (10.33, -75.55), (10.61, -75.45), (11.11, -74.84), (10.99, -74.45), (11.0, -74.33), (10.93, -74.49), (10.86, -74.52), (10.77, -74.4), (11.11, -74.22), (11.27, -74.2), (11.32, -74.14), (11.34, -74.06), (11.27, -73.68), (11.3, -73.31), (11.71, -72.72), (11.89, -72.28), (12.06, -72.17), (12.19, -72.14), (12.24, -71.97), (12.31, -71.92), (12.42, -71.72), (12.43, -71.49), (12.34, -71.26), (12.16, -71.16), (12.05, -71.14), (11.86, -71.32)]
+_VENEZUELA = [(8.55, -60.02), (8.25, -59.85), (8.05, -60.03), (7.81, -60.51), (7.54, -60.72), (7.21, -60.63), (7.15, -60.34), (7.0, -60.35), (6.77, -60.72), (6.7, -61.15), (6.59, -61.2), (6.21, -61.13), (5.94, -61.39), (5.16, -60.67), (4.89, -60.63), (4.54, -61.0), (4.52, -61.28), (4.29, -61.55), (4.1, -62.15), (4.16, -62.41), (4.02, -62.71), (3.67, -62.77), (3.59, -62.86), (3.59, -62.97), (3.94, -63.34), (3.93, -64.02), (4.13, -64.19), (4.14, -64.58), (4.28, -64.79), (4.01, -64.67), (3.59, -64.22), (3.21, -64.22), (2.67, -64.01), (2.5, -64.05), (2.41, -63.39), (2.22, -63.39), (1.93, -64.01), (1.53, -64.2), (1.16, -65.03), (0.69, -65.56), (0.84, -65.52), (0.97, -65.64), (0.75, -66.3), (1.22, -66.88), (2.39, -67.21), (2.79, -67.62), (2.79, -67.86), (3.42, -67.31), (3.86, -67.66), (4.51, -67.86), (5.27, -67.83), (5.93, -67.47), (6.18, -67.48), (6.29, -67.86), (6.16, -68.47), (6.12, -69.43), (6.95, -70.13), (7.09, -70.74), (6.99, -71.13), (7.03, -72.01), (7.37, -72.21), (7.52, -72.47), (8.29, -72.39), (8.63, -72.67), (9.11, -72.8), (9.26, -73.06), (9.19, -73.37), (9.79, -73.01), (10.49, -72.87), (10.84, -72.69), (11.11, -72.45), (11.2, -72.25), (11.67, -71.96), (11.86, -71.32), (11.57, -71.96), (11.19, -71.83), (11.01, -71.64), (10.99, -71.73), (10.66, -71.59), (9.82, -72.11), (9.34, -71.76), (9.07, -71.69), (9.16, -71.24), (9.35, -71.09), (9.71, -71.05), (10.53, -71.49), (10.78, -71.55), (10.96, -71.47), (11.37, -70.23), (11.52, -70.1), (11.47, -69.81), (11.67, -69.82), (11.62, -70.19), (11.89, -70.29), (12.1, -70.2), (12.18, -70.0), (12.05, -69.86), (11.48, -69.63), (11.52, -69.23), (11.43, -68.83), (11.16, -68.4), (10.88, -68.27), (10.69, -68.3), (10.49, -68.14), (10.63, -66.25), (10.26, -65.85), (10.07, -65.13), (10.1, -64.85), (10.46, -64.19), (10.5, -63.73), (10.54, -64.25), (10.63, -64.3), (10.74, -61.88), (10.55, -62.38), (10.53, -62.91), (10.29, -62.69), (10.06, -62.74), (10.2, -62.55), (9.78, -62.32), (9.88, -62.22), (9.82, -62.15), (9.98, -62.16), (9.97, -62.08), (9.63, -61.74), (9.81, -61.77), (9.89, -61.59), (9.63, -61.31), (9.56, -61.01), (9.36, -60.79), (9.15, -61.02), (8.6, -61.25), (8.6, -61.62), (8.41, -61.3), (8.59, -60.8), (8.55, -60.48), (8.63, -60.34), (8.55, -60.02)]
+_BRASIL = [(1.22, -66.88), (0.77, -66.35), (0.98, -65.68), (0.69, -65.47), (1.11, -65.1), (1.53, -64.2), (1.93, -64.01), (2.16, -63.43), (2.41, -63.39), (2.5, -64.05), (3.59, -64.22), (4.28, -64.79), (3.93, -64.02), (3.94, -63.34), (3.59, -62.86), (4.02, -62.71), (4.54, -61.0), (4.89, -60.63), (5.22, -60.65), (5.24, -60.14), (5.08, -59.99), (4.53, -60.15), (4.38, -59.7), (3.93, -59.55), (3.59, -59.85), (2.69, -59.99), (1.75, -59.67), (1.2, -58.86), (1.28, -58.51), (1.59, -58.34), (1.52, -58.03), (2.01, -57.12), (1.86, -55.96), (2.26, -56.14), (2.52, -55.96), (2.41, -55.73), (2.6, -54.98), (2.12, -54.13), (2.35, -53.77), (2.18, -52.97), (4.31, -51.46), (4.09, -51.22), (2.13, -50.71), (1.83, -50.46), (1.66, -49.96), (1.16, -49.9), (0.22, -50.76), (-0.09, -51.28), (-1.37, -51.98), (-1.55, -52.66), (-1.59, -51.95), (-0.94, -50.9), (-1.76, -50.69), (-2.02, -50.4), (-1.73, -49.31), (-2.66, -49.64), (-1.92, -49.21), (-1.49, -48.71), (-1.61, -48.46), (-1.48, -48.35), (-1.15, -48.45), (-0.74, -48.12), (-0.65, -47.27), (-1.36, -45.46), (-1.72, -45.33), (-1.47, -45.08), (-1.75, -44.65), (-2.05, -44.54), (-2.27, -44.76), (-2.37, -44.66), (-2.17, -44.44), (-2.37, -44.38), (-3.21, -44.72), (-2.47, -44.23), (-2.81, -44.19), (-2.38, -43.38), (-2.92, -41.48), (-2.86, -39.97), (-3.72, -38.48), (-4.91, -37.17), (-5.13, -35.55), (-5.57, -35.23), (-7.29, -34.8), (-8.41, -34.97), (-9.54, -35.6), (-11.25, -37.36), (-12.1, -37.69), (-12.84, -38.24), (-12.96, -38.5), (-12.62, -38.69), (-12.79, -38.85), (-13.59, -39.09), (-15.86, -38.88), (-17.18, -39.2), (-17.7, -39.15), (-18.25, -39.65), (-19.57, -39.78), (-21.24, -40.95), (-22.0, -41.0), (-22.31, -41.71), (-22.95, -42.04), (-22.97, -42.96), (-22.73, -43.15), (-22.99, -43.22), (-23.05, -44.64), (-23.27, -44.57), (-23.8, -45.46), (-23.8, -45.97), (-24.24, -46.87), (-25.04, -47.99), (-25.42, -48.2), (-25.27, -48.4), (-25.44, -48.48), (-25.37, -48.73), (-25.6, -48.4), (-25.84, -48.67), (-26.27, -48.75), (-27.2, -48.55), (-28.57, -48.8), (-29.36, -49.75), (-31.26, -50.92), (-32.12, -52.04), (-31.83, -52.06), (-31.48, -51.27), (-30.44, -50.58), (-30.25, -50.56), (-30.37, -51.02), (-30.04, -51.3), (-30.36, -51.16), (-30.75, -51.28), (-31.38, -51.97), (-31.89, -52.19), (-32.17, -52.13), (-33.14, -52.65), (-33.74, -53.37), (-33.66, -53.53), (-33.17, -53.53), (-32.74, -53.13), (-32.06, -53.76), (-31.28, -55.17), (-30.85, -55.6), (-31.08, -56.01), (-30.78, -56.05), (-30.11, -56.83), (-30.28, -57.21), (-30.19, -57.61), (-28.37, -55.89), (-28.38, -55.69), (-28.2, -55.73), (-27.55, -54.83), (-27.12, -53.84), (-26.23, -53.67), (-25.58, -54.01), (-25.58, -54.62), (-24.05, -54.24), (-23.81, -54.62), (-23.95, -55.42), (-22.35, -55.8), (-22.08, -56.45), (-22.27, -56.94), (-22.05, -57.99), (-21.0, -57.83), (-20.16, -58.16), (-19.98, -57.86), (-19.75, -58.13), (-18.21, -57.5), (-17.51, -57.83), (-17.23, -58.4), (-16.28, -58.35), (-16.27, -60.18), (-15.48, -60.24), (-15.1, -60.58), (-15.09, -60.27), (-13.79, -60.51), (-13.49, -61.08), (-13.53, -61.79), (-13.16, -62.12), (-13.0, -62.77), (-12.67, -63.07), (-12.44, -64.42), (-11.97, -64.99), (-11.25, -65.39), (-9.71, -65.4), (-9.9, -66.58), (-11.11, -68.62), (-10.96, -69.23), (-11.01, -70.64), (-9.44, -70.54), (-9.97, -71.24), (-10.0, -72.18), (-9.51, -72.38), (-9.41, -73.21), (-8.99, -72.97), (-7.56, -74.0), (-7.31, -73.72), (-6.91, -73.76), (-6.47, -73.14), (-6.1, -73.24), (-5.12, -72.89), (-4.5, -71.84), (-4.17, -70.8), (-4.3, -69.97), (-1.2, -69.4), (-0.51, -69.63), (-0.14, -70.07), (0.58, -70.05), (0.66, -69.15), (1.05, -69.31), (1.06, -69.85), (1.71, -69.85), (1.72, -68.18), (1.99, -68.19), (1.75, -67.94), (2.12, -67.4), (1.7, -67.12), (1.19, -67.08), (1.22, -66.88)]
+_PERU = [(-4.24, -69.97), (-4.33, -70.05), (-4.15, -70.41), (-4.17, -70.8), (-4.35, -70.97), (-4.5, -71.84), (-5.12, -72.89), (-6.1, -73.24), (-6.47, -73.14), (-6.91, -73.76), (-7.31, -73.72), (-7.38, -73.96), (-7.56, -74.0), (-8.99, -72.97), (-9.41, -73.21), (-9.51, -72.38), (-10.0, -72.18), (-9.97, -71.24), (-9.44, -70.54), (-11.01, -70.64), (-10.95, -69.58), (-12.5, -68.69), (-12.88, -68.98), (-13.68, -69.07), (-14.17, -68.87), (-14.79, -69.36), (-15.24, -69.17), (-15.64, -69.42), (-16.15, -69.22), (-16.34, -68.84), (-17.2, -69.62), (-17.51, -69.51), (-17.7, -69.85), (-18.21, -69.93), (-18.35, -70.42), (-17.68, -71.34), (-17.29, -71.53), (-15.41, -75.1), (-14.63, -75.93), (-13.86, -76.38), (-13.37, -76.22), (-12.06, -77.15), (-11.66, -77.22), (-11.29, -77.63), (-8.62, -78.76), (-6.77, -80.0), (-6.06, -81.14), (-5.88, -81.16), (-5.84, -80.93), (-5.63, -80.88), (-4.67, -81.34), (-4.23, -81.23), (-3.39, -80.33), (-3.88, -80.18), (-4.01, -80.49), (-4.21, -80.35), (-4.43, -80.48), (-4.3, -80.14), (-4.46, -79.64), (-4.93, -79.33), (-4.97, -79.03), (-4.56, -78.69), (-3.4, -78.34), (-3.46, -78.16), (-2.98, -77.86), (-2.56, -76.68), (-1.53, -75.57), (-0.92, -75.41), (-0.95, -75.25), (-0.59, -75.26), (-0.12, -75.63), (-0.04, -75.22), (-0.37, -74.62), (-0.97, -74.25), (-1.25, -73.66), (-1.69, -73.5), (-1.83, -73.2), (-2.28, -73.15), (-2.39, -72.94), (-2.4, -72.22), (-2.15, -71.75), (-2.33, -71.4), (-2.21, -70.97), (-2.66, -70.1), (-3.78, -70.73), (-3.81, -70.34), (-4.24, -69.97)]
+_ECUADOR = [(-0.11, -75.28), (-0.12, -75.63), (-0.59, -75.26), (-0.95, -75.25), (-0.92, -75.41), (-1.53, -75.57), (-2.13, -76.09), (-2.56, -76.68), (-2.98, -77.86), (-3.35, -78.18), (-3.46, -78.16), (-3.4, -78.34), (-3.78, -78.42), (-4.33, -78.68), (-4.56, -78.69), (-4.71, -78.91), (-4.86, -78.92), (-4.97, -79.03), (-4.93, -79.33), (-4.54, -79.52), (-4.46, -79.64), (-4.48, -79.8), (-4.3, -80.14), (-4.46, -80.38), (-4.43, -80.48), (-4.21, -80.35), (-4.17, -80.49), (-4.01, -80.49), (-4.0, -80.3), (-3.88, -80.18), (-3.39, -80.33), (-3.16, -79.96), (-2.58, -79.73), (-2.07, -79.84), (-2.55, -79.93), (-2.56, -80.03), (-2.35, -80.01), (-2.71, -80.28), (-2.27, -80.93), (-2.19, -80.96), (-2.08, -80.77), (-1.94, -80.76), (-1.63, -80.83), (-1.38, -80.8), (-1.08, -80.9), (-0.97, -80.84), (-0.85, -80.55), (-0.58, -80.45), (-0.62, -80.28), (-0.58, -80.39), (-0.37, -80.48), (0.15, -80.05), (0.79, -80.09), (0.83, -80.04), (1.21, -78.9), (1.3, -78.83), (1.46, -78.86), (0.97, -78.18), (0.84, -77.7), (0.72, -77.65), (0.64, -77.47), (0.39, -77.4), (0.23, -76.5), (0.41, -76.39), (0.44, -76.27), (0.09, -75.78), (-0.11, -75.28)]
+_PANAMA = [(8.66, -77.37), (8.5, -77.48), (7.97, -77.2), (7.84, -77.35), (7.71, -77.35), (7.57, -77.54), (7.7, -77.76), (7.54, -77.74), (7.23, -77.9), (7.54, -78.17), (8.06, -78.42), (8.09, -78.29), (8.25, -78.28), (8.39, -78.14), (8.13, -77.76), (8.32, -78.01), (8.5, -78.1), (8.4, -78.22), (8.51, -78.4), (8.36, -78.41), (8.63, -78.51), (9.0, -79.09), (8.97, -79.51), (8.85, -79.69), (8.64, -79.82), (8.6, -79.75), (8.21, -80.46), (8.08, -80.46), (7.67, -80.08), (7.5, -80.01), (7.23, -80.67), (7.28, -80.9), (7.9, -81.06), (7.62, -81.27), (7.72, -81.5), (8.14, -81.73), (8.2, -82.16), (8.31, -82.23), (8.32, -82.68), (8.25, -82.87), (8.07, -82.88), (8.34, -83.03), (8.45, -82.86), (8.74, -82.92), (8.92, -82.73), (9.06, -82.94), (9.45, -82.94), (9.59, -82.8), (9.51, -82.64), (9.58, -82.56), (9.43, -82.37), (9.21, -82.34), (9.19, -82.19), (9.03, -82.24), (8.94, -82.08), (8.96, -81.78), (9.14, -81.89), (8.83, -81.55), (8.78, -81.36), (8.89, -80.84), (9.08, -80.55), (9.21, -80.13), (9.6, -79.58), (9.54, -79.11), (9.43, -78.93), (9.41, -78.5), (9.24, -78.08), (8.66, -77.37)]
+VECINOS = [_VENEZUELA, _BRASIL, _PERU, _ECUADOR, _PANAMA]
+PAISES = [("VENEZUELA", 7.6, -66.6), ("BRASIL", -0.5, -67.2), ("PERÚ", -4.0, -73.3), ("ECUADOR", -1.2, -78.0), ("PANAMÁ", 8.5, -80.0),
+          ("Mar Caribe", 12.6, -75.8), ("Océano Pacífico", 4.6, -79.5)]
+LIMITES = (-4.5, 13.2, -80.5, -66.0)   # lat mín, lat máx, lon mín, lon máx
+
+ESCALA = 1.0
+_FAMILIA = "TkDefaultFont"
+
+
+def px(n: float) -> int:
+    return max(1, int(round(n * ESCALA)))
+
+
+def F(tam: float, negrita: bool = False) -> tuple:
+    return (_FAMILIA, -px(tam), "bold") if negrita else (_FAMILIA, -px(tam))
+
+
+def mezclar(c1: str, c2: str, t: float) -> str:
+    """Color intermedio entre c1 y c2 (t=0 -> c1, t=1 -> c2)."""
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{int(round(x + (y - x) * t)):02X}" for x, y in zip(a, b))
+
+
+def rrect(c: "tk.Canvas", x1: float, y1: float, x2: float, y2: float, r: float, **kw) -> int:
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    p = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return c.create_polygon(p, smooth=True, **kw)
+
+
+def preparar_tema(raiz: "tk.Tk") -> None:
+    """Elige la tipografía del sistema y deja los widgets ttk con aspecto de macOS."""
+    global ESCALA, _FAMILIA
+    ESCALA = 1.0 if sys.platform == "darwin" else max(1.0, float(raiz.tk.call("tk", "scaling")) / (96 / 72))
+    libres = set(tkfont.families(raiz))
+    for f in ("SF Pro Text", ".AppleSystemUIFont", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", "Inter",
+              "Noto Sans", "DejaVu Sans", "Arial"):
+        if f in libres:
+            _FAMILIA = f
+            break
+    raiz.configure(background=T.FONDO)
+    e = ttk.Style(raiz)
+    e.theme_use("clam")
+    e.configure(".", font=F(13), background=T.FONDO, foreground=T.TEXTO, bordercolor=T.LINEA, lightcolor=T.TARJETA,
+                darkcolor=T.TARJETA, focuscolor=T.ACENTO, troughcolor=T.FONDO)
+    e.configure("TFrame", background=T.FONDO)
+    e.configure("TLabel", background=T.FONDO, foreground=T.TEXTO)
+    e.configure("TButton", padding=(px(12), px(6)), background=T.TARJETA, foreground=T.TEXTO, relief="flat",
+                bordercolor=T.LINEA, borderwidth=1, focusthickness=0)
+    e.map("TButton", background=[("active", "#EDEDF2"), ("pressed", "#E2E2E8")])
+    e.configure("TEntry", fieldbackground=T.TARJETA, padding=px(6), bordercolor=T.LINEA, lightcolor=T.LINEA, darkcolor=T.LINEA)
+    e.map("TEntry", bordercolor=[("focus", T.ACENTO)], lightcolor=[("focus", T.ACENTO)], darkcolor=[("focus", T.ACENTO)])
+    e.configure("TCombobox", fieldbackground=T.TARJETA, background=T.TARJETA, padding=px(6), arrowsize=px(14),
+                bordercolor=T.LINEA, lightcolor=T.LINEA, darkcolor=T.LINEA, selectbackground=T.TARJETA, selectforeground=T.TEXTO,
+                arrowcolor=T.SUAVE)
+    e.map("TCombobox", fieldbackground=[("readonly", T.TARJETA)], bordercolor=[("focus", T.ACENTO)],
+          lightcolor=[("focus", T.ACENTO)], darkcolor=[("focus", T.ACENTO)])
+    e.configure("Treeview", rowheight=px(30), background=T.TARJETA, fieldbackground=T.TARJETA, borderwidth=0,
+                font=F(13), foreground=T.TEXTO)
+    e.map("Treeview", background=[("selected", T.ACENTO)], foreground=[("selected", "#FFFFFF")])
+    e.configure("Treeview.Heading", background="#F0F0F5", foreground=T.SUAVE, relief="flat", padding=px(7),
+                font=F(12, True), borderwidth=0)
+    e.map("Treeview.Heading", background=[("active", "#E8E8EE")])
+    e.configure("TNotebook", background=T.FONDO, borderwidth=0, tabmargins=(0, 0, 0, 0))
+    e.configure("TNotebook.Tab", padding=(px(14), px(8)), background=T.FONDO, foreground=T.SUAVE, borderwidth=0, font=F(13))
+    e.map("TNotebook.Tab", background=[("selected", T.TARJETA)], foreground=[("selected", T.ACENTO)])
+    e.configure("Vertical.TScrollbar", background="#C9C9D0", troughcolor=T.FONDO, bordercolor=T.FONDO,
+                arrowsize=px(1), relief="flat", gripcount=0, width=px(9))
+    e.map("Vertical.TScrollbar", background=[("active", "#A9A9B2")])
+    e.configure("TCheckbutton", background=T.FONDO, font=F(13))
+    e.configure("TSpinbox", padding=px(4), arrowsize=px(12))
+    raiz.option_add("*TCombobox*Listbox.font", F(13))
+    raiz.option_add("*TCombobox*Listbox.selectBackground", T.ACENTO)
+
+
+# ===================================================================== widgets propios
+
+class Boton(tk.Canvas):
+    """Botón redondeado. primario=True lo pinta con el color de acento."""
+
+    def __init__(self, master, texto: str, comando, primario: bool = False, ancho: int | None = None, alto: int = 36,
+                 fondo: str = T.TARJETA, peligro: bool = False, tam: float = 13, suave: bool = False) -> None:
+        self.alto = px(alto)
+        self.texto, self.comando, self.primario, self.peligro, self.suave = texto, comando, primario, peligro, suave
+        self.fuente = F(tam, True)
+        ancho_px = px(ancho) if ancho else tkfont.Font(font=self.fuente).measure(texto) + px(30)
+        super().__init__(master, width=ancho_px, height=self.alto, bg=fondo, highlightthickness=0, bd=0, cursor="hand2")
+        self.estado, self.activo = "normal", True
+        self.bind("<Configure>", lambda _e: self._dibujar())
+        self.bind("<Enter>", lambda _e: self._cambiar("hover"))
+        self.bind("<Leave>", lambda _e: self._cambiar("normal"))
+        self.bind("<ButtonPress-1>", lambda _e: self._cambiar("presionado"))
+        self.bind("<ButtonRelease-1>", self._soltar)
+
+    def _cambiar(self, estado: str) -> None:
+        self.estado = estado
+        self._dibujar()
+
+    def _soltar(self, e) -> None:
+        dentro = 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height()
+        self._cambiar("hover" if dentro else "normal")
+        if dentro and self.activo and self.comando:
+            self.comando()
+
+    def poner(self, texto: str) -> None:
+        self.texto = texto
+        self._dibujar()
+
+    def _colores(self) -> tuple[str, str, str]:
+        if not self.activo:
+            return "#E9E9EE", "#E9E9EE", T.TENUE
+        if self.primario:
+            base = T.PELIGRO if self.peligro else T.ACENTO
+            fondo = {"normal": base, "hover": mezclar(base, "#000000", .10), "presionado": mezclar(base, "#000000", .22)}[self.estado]
+            return fondo, fondo, "#FFFFFF"
+        fondo = {"normal": "#FFFFFF" if not self.suave else "#ECECF1", "hover": "#F0F0F5", "presionado": "#E4E4EA"}[self.estado]
+        return fondo, (fondo if self.suave else T.LINEA), (T.PELIGRO if self.peligro else (T.TEXTO if not self.suave else T.ACENTO))
+
+    def _dibujar(self) -> None:
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 4:
+            return
+        fondo, borde, texto = self._colores()
+        rrect(self, 1, 1, w - 1, h - 1, px(9), fill=fondo, outline=borde)
+        self.create_text(w / 2, h / 2, text=self.texto, fill=texto, font=self.fuente)
+
+    def habilitar(self, si: bool) -> None:
+        self.activo = si
+        self.config(cursor="hand2" if si else "arrow")
+        self._dibujar()
+
+
+class Etiqueta(tk.Canvas):
+    """Pastilla de color (chip) con texto corto."""
+
+    def __init__(self, master, texto: str, color: str, fondo: str = T.TARJETA, tam: float = 11) -> None:
+        f = F(tam, True)
+        w = tkfont.Font(font=f).measure(texto) + px(16)
+        h = px(tam + 10)
+        super().__init__(master, width=w, height=h, bg=fondo, highlightthickness=0, bd=0)
+        rrect(self, 0, 0, w - 1, h - 1, h / 2, fill=mezclar(color, "#FFFFFF", .86), outline="")
+        self.create_text(w / 2, h / 2, text=texto, fill=color, font=f)
+
+
+class Desplazable(tk.Frame):
+    """Contenedor con desplazamiento vertical (rueda del ratón)."""
+
+    def __init__(self, master, fondo: str = T.FONDO) -> None:
+        super().__init__(master, bg=fondo)
+        self.lienzo = tk.Canvas(self, bg=fondo, highlightthickness=0, bd=0)
+        self.barra = ttk.Scrollbar(self, orient="vertical", command=self.lienzo.yview)
+        self.lienzo.configure(yscrollcommand=self._barra)
+        self.lienzo.pack(side="left", fill="both", expand=True)
+        self.interior = tk.Frame(self.lienzo, bg=fondo)
+        self._ventana = self.lienzo.create_window(0, 0, window=self.interior, anchor="nw")
+        self.interior.bind("<Configure>", lambda _e: self.lienzo.configure(scrollregion=self.lienzo.bbox("all")))
+        self.lienzo.bind("<Configure>", lambda e: self.lienzo.itemconfigure(self._ventana, width=e.width))
+        self.bind("<Enter>", self._entrar)
+        self.bind("<Leave>", self._salir)
+
+    def _barra(self, a, b) -> None:
+        self.barra.set(a, b)
+        if float(a) <= 0.0 and float(b) >= 1.0:
+            self.barra.pack_forget()
+        elif not self.barra.winfo_ismapped():
+            self.barra.pack(side="right", fill="y", before=self.lienzo)
+
+    def _entrar(self, _e) -> None:
+        self.bind_all("<MouseWheel>", self._rueda)
+        self.bind_all("<Button-4>", self._rueda)
+        self.bind_all("<Button-5>", self._rueda)
+
+    def _salir(self, e) -> None:
+        if self.winfo_containing(e.x_root, e.y_root) is None or not str(self.winfo_containing(e.x_root, e.y_root)).startswith(str(self)):
+            for s in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.unbind_all(s)
+
+    def _rueda(self, e) -> None:
+        if self.interior.winfo_height() <= self.lienzo.winfo_height():
+            return
+        paso = -1 if (e.num == 4 or getattr(e, "delta", 0) > 0) else 1
+        self.lienzo.yview_scroll(paso * 2, "units")
+
+    def arriba(self) -> None:
+        self.lienzo.yview_moveto(0)
+
+
+class CiudadBox(ttk.Combobox):
+    """Lista desplegable que filtra mientras se escribe."""
+
+    def __init__(self, master, **kw) -> None:
+        super().__init__(master, font=F(13), **kw)
+        self._todos: list[str] = []
+        self.bind("<KeyRelease>", self._filtrar)
+        self.bind("<Return>", self._elegir)
+
+    def poner(self, valores: list[str]) -> None:
+        self._todos = list(valores)
+        self["values"] = self._todos
+
+    def _filtrar(self, e) -> None:
+        if e.keysym in ("Up", "Down", "Return", "Escape", "Tab", "Left", "Right"):
+            return
+        t = self.get().strip().lower()
+        self["values"] = [v for v in self._todos if t in v.lower()] if t else self._todos
+
+    def _elegir(self, _e) -> None:
+        t = self.get().strip().lower()
+        for v in self._todos:
+            if t and t in v.lower():
+                self.set(v)
+                self.event_generate("<<ComboboxSelected>>")
+                break
+        self["values"] = self._todos
+
+
+class Segmentado(tk.Canvas):
+    """Selector de una opción entre varias (como los controles segmentados de macOS)."""
+
+    def __init__(self, master, opciones: list[tuple[str, int]], valor: int, comando=None, fondo: str = T.TARJETA) -> None:
+        super().__init__(master, height=px(34), bg=fondo, highlightthickness=0, bd=0, cursor="hand2")
+        self.opciones, self.valor, self.comando = opciones, valor, comando
+        self.bind("<Configure>", lambda _e: self._dibujar())
+        self.bind("<Button-1>", self._click)
+
+    def _dibujar(self) -> None:
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 10:
+            return
+        rrect(self, 1, 1, w - 1, h - 1, px(9), fill="#E9E9EE", outline="")
+        n = len(self.opciones)
+        for i, (texto, v) in enumerate(self.opciones):
+            x0, x1 = 3 + (w - 6) * i / n, 3 + (w - 6) * (i + 1) / n
+            if v == self.valor:
+                rrect(self, x0 + 1, 3, x1 - 1, h - 3, px(7), fill="#FFFFFF", outline=T.LINEA)
+            self.create_text((x0 + x1) / 2, h / 2, text=texto, font=F(12, True), fill=T.TEXTO if v == self.valor else T.SUAVE)
+
+    def _click(self, e) -> None:
+        n = len(self.opciones)
+        i = max(0, min(n - 1, int((e.x - 3) / max(1, (self.winfo_width() - 6) / n))))
+        self.valor = self.opciones[i][1]
+        self._dibujar()
+        if self.comando:
+            self.comando(self.valor)
+
+
+class Toast(tk.Canvas):
+    """Aviso breve y redondeado en la parte superior de la ventana."""
+
+    def __init__(self, master) -> None:
+        super().__init__(master, highlightthickness=0, bd=0, bg=T.FONDO)
+        self._job = None
+
+    def mostrar(self, texto: str, color: str = "#2C2C2E", ms: int = 3400) -> None:
+        f = F(13, True)
+        w = min(tkfont.Font(font=f).measure(texto) + px(40), self.master.winfo_width() - px(40))
+        h = px(42)
+        self.delete("all")
+        self.config(width=w, height=h)
+        rrect(self, 1, 1, w - 1, h - 1, h / 2, fill=color, outline="")
+        self.create_text(w / 2, h / 2, text=texto, fill="#FFFFFF", font=f, width=w - px(24))
+        self.place(relx=.5, y=px(64), anchor="n")
+        tk.Misc.tkraise(self)
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(ms, self.place_forget)
+
+
+def tarjeta(master, relleno: int = 14) -> tk.Frame:
+    """Tarjeta blanca con borde fino; el contenido va en `.cuerpo`."""
+    t = tk.Frame(master, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1, bd=0)
+    t.cuerpo = tk.Frame(t, bg=T.TARJETA)
+    t.cuerpo.pack(fill="both", expand=True, padx=px(relleno), pady=px(relleno))
+    return t
+
+
+def etiqueta(master, texto: str = "", tam: float = 13, negrita: bool = False, color: str = T.TEXTO, fondo: str = T.TARJETA,
+             **kw) -> tk.Label:
+    return tk.Label(master, text=texto, font=F(tam, negrita), fg=color, bg=fondo, **kw)
+
+
+# ===================================================================== mapa de Colombia dibujado en la ventana
+
+class MapaCanvas(tk.Canvas):
+    """Mapa interactivo (zoom con la rueda, arrastrar para mover, pasar el ratón para ver datos).
+    Dibuja las ciudades, la red de rutas, rutas resaltadas, conductores y el vehículo de un viaje."""
+
+    def __init__(self, master, app: "App") -> None:
+        self.tema = MAPA_CLARO
+        super().__init__(master, highlightthickness=0, bd=0, bg=self.tema["mar"])
         self.app = app
-        ttk.Label(self, text="Mapa de Colombia (Folium)", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(self, justify="left", wraplength=800, text=(
-            "Se abre en el navegador. Muestra las ciudades, la red de rutas y la posición de los conductores. "
-            "Las líneas unen las ciudades en línea recta: muestran la conexión, no el trazado exacto de la carretera.\n"
-            "Para ver las tres rutas óptimas, calcula una en la pestaña «Rutas óptimas» y usa «Ver mapa de las rutas».\n"
-            "El mapa necesita conexión a internet para cargar el fondo, y la librería folium (pip install folium).")
-        ).pack(anchor="w", pady=10)
-        ttk.Button(self, text="Abrir el mapa de la red y los conductores", command=lambda: app.abrir_mapa()).pack(anchor="w")
+        self.oscuro = False
+        self.capas = {"red": True, "ciudades": True, "conductores": True, "nombres": True}
+        self.rutas: list[dict] = []            # {"pts": [(lat, lon)], "ids": [...], "color", "ancho", "sel"}
+        self.origen = self.destino = None      # ids de ciudad
+        self.vehiculo: tuple[float, float, float] | None = None
+        self.hud: dict | None = None
+        self.cond_sel: str | None = None
+        self.seguir = False
+        self.al_click_ciudad = None
+        self.al_click_conductor = None
+        self.base = 1.0
+        self.vista = [0.0, 0.0, 1.0]           # centro x, centro y (Mercator) y zoom
+        self.meta = [0.0, 0.0, 1.0]
+        self.fase = 0.0
+        self._acciones: dict[str, object] = {}
+        self._arrastre = None
+        self._mov = 0
+        self._listo = False
+        self._huellas: list[tuple[str, float, float, float]] = []
+        self.bind("<Configure>", self._al_cambiar_tamano)
+        self.bind("<ButtonPress-1>", self._presionar)
+        self.bind("<B1-Motion>", self._arrastrar)
+        self.bind("<ButtonRelease-1>", self._soltar)
+        self.bind("<Motion>", self._pasar)
+        self.bind("<Leave>", lambda _e: self.delete("tip"))
+        self.bind("<MouseWheel>", lambda e: self._rueda(e.x, e.y, 1.18 if e.delta > 0 else 1 / 1.18))
+        self.bind("<Button-4>", lambda e: self._rueda(e.x, e.y, 1.18))
+        self.bind("<Button-5>", lambda e: self._rueda(e.x, e.y, 1 / 1.18))
+        self.bind("<Double-Button-1>", lambda e: self._rueda(e.x, e.y, 1.6))
+        self._tick_id = self.after(33, self._tick)
 
+    def destroy(self) -> None:
+        if getattr(self, "_tick_id", None):
+            self.after_cancel(self._tick_id)
+            self._tick_id = None
+        super().destroy()
+
+    # ---- proyección
+    @staticmethod
+    def _merc(lat: float, lon: float) -> tuple[float, float]:
+        return math.radians(lon), math.log(math.tan(math.pi / 4 + math.radians(max(-80.0, min(80.0, lat))) / 2))
+
+    def _p(self, lat: float, lon: float) -> tuple[float, float]:
+        x, y = self._merc(lat, lon)
+        s = self.base * self.vista[2]
+        return self.winfo_width() / 2 + (x - self.vista[0]) * s, self.winfo_height() / 2 - (y - self.vista[1]) * s
+
+    def _inversa(self, sx: float, sy: float) -> tuple[float, float]:
+        s = self.base * self.vista[2]
+        x = self.vista[0] + (sx - self.winfo_width() / 2) / s
+        y = self.vista[1] - (sy - self.winfo_height() / 2) / s
+        return math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2), math.degrees(x)
+
+    def _ajustar_base(self) -> None:
+        x1, y1 = self._merc(LIMITES[0], LIMITES[2])
+        x2, y2 = self._merc(LIMITES[1], LIMITES[3])
+        self.base = min(self.winfo_width() / abs(x2 - x1), self.winfo_height() / abs(y2 - y1)) * 0.94
+
+    def _al_cambiar_tamano(self, _e) -> None:
+        if self.winfo_width() < 60:
+            return
+        self._ajustar_base()
+        if not self._listo:
+            self._listo = True
+            self.ver_todo(False)
+        self.redibujar()
+
+    # ---- vista
+    def ver_todo(self, suave: bool = True) -> None:
+        x1, y1 = self._merc(LIMITES[0] + 1.2, LIMITES[2] + 1.8)
+        x2, y2 = self._merc(LIMITES[1] - 1.4, LIMITES[3] - 1.2)
+        self._fijar_vista((x1 + x2) / 2, (y1 + y2) / 2, 1.0, suave)
+
+    def ver_puntos(self, pts: list[tuple[float, float]], suave: bool = True, margen: float = 0.72) -> None:
+        if not pts:
+            return self.ver_todo(suave)
+        m = [self._merc(a, b) for a, b in pts]
+        xs, ys = [p[0] for p in m], [p[1] for p in m]
+        dx, dy = max(max(xs) - min(xs), 1e-4), max(max(ys) - min(ys), 1e-4)
+        z = min(self.winfo_width() / (dx * self.base), self.winfo_height() / (dy * self.base)) * margen
+        self._fijar_vista((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(0.8, min(z, 9.0)), suave)
+
+    def centrar(self, lat: float, lon: float, zoom: float | None = None, suave: bool = True) -> None:
+        x, y = self._merc(lat, lon)
+        self._fijar_vista(x, y, zoom or self.meta[2], suave)
+
+    def _fijar_vista(self, x: float, y: float, z: float, suave: bool) -> None:
+        self.meta = [x, y, z]
+        if not suave:
+            self.vista = [x, y, z]
+            self.redibujar()
+
+    def _rueda(self, sx: float, sy: float, f: float) -> None:
+        z = max(0.8, min(14.0, self.meta[2] * f))
+        lat, lon = self._inversa(sx, sy)
+        # mantener bajo el cursor el mismo punto
+        self.vista[2] = self.meta[2] = z
+        x, y = self._merc(lat, lon)
+        s = self.base * z
+        self.vista[0] = self.meta[0] = x - (sx - self.winfo_width() / 2) / s
+        self.vista[1] = self.meta[1] = y + (sy - self.winfo_height() / 2) / s
+        self.seguir = False
+        self.redibujar()
+
+    # ---- ratón
+    def _presionar(self, e) -> None:
+        self._mov = 0
+        self._arrastre = (e.x, e.y, self.vista[0], self.vista[1])
+        for item in self.find_withtag("current"):
+            for t in self.gettags(item):
+                if t.startswith("act:"):
+                    self._arrastre = None
+                    accion = self._acciones.get(t[4:])
+                    if accion:
+                        accion()
+                    return
+
+    def _arrastrar(self, e) -> None:
+        if not self._arrastre:
+            return
+        x0, y0, cx, cy = self._arrastre
+        self._mov = max(self._mov, abs(e.x - x0) + abs(e.y - y0))
+        if self._mov > 4:
+            s = self.base * self.vista[2]
+            self.vista[0] = self.meta[0] = cx - (e.x - x0) / s
+            self.vista[1] = self.meta[1] = cy + (e.y - y0) / s
+            self.seguir = False
+            self.redibujar()
+
+    def _soltar(self, e) -> None:
+        if self._arrastre and self._mov <= 4:
+            c = self._objeto_en(e.x, e.y)
+            if c and c[0] == "ciudad" and self.al_click_ciudad:
+                self.al_click_ciudad(c[1])
+            elif c and c[0] == "cond" and self.al_click_conductor:
+                self.al_click_conductor(c[1])
+        self._arrastre = None
+
+    def _objeto_en(self, sx: float, sy: float):
+        mejor, dist = None, px(13)
+        for tipo, ident, x, y in self._huellas:
+            d = math.hypot(sx - x, sy - y)
+            if d < dist:
+                mejor, dist = (tipo, ident), d
+        return mejor
+
+    def _pasar(self, e) -> None:
+        self.delete("tip")
+        for item in self.find_withtag("current"):
+            if any(t.startswith("act:") for t in self.gettags(item)):
+                self.config(cursor="hand2")
+                return
+        o = self._objeto_en(e.x, e.y)
+        self.config(cursor="hand2" if o else "")
+        if not o:
+            return
+        d = self.app.d
+        if o[0] == "ciudad":
+            c = next((c for c in d.ciudades if c.id == o[1]), None)
+            if not c:
+                return
+            vecinos = sum(1 for r in d.rutas if r.activo and c.id in (r.origen, r.destino))
+            self._tip(e.x, e.y, c.nombre, f"{c.departamento} · {vecinos} tramos")
+        else:
+            c = next((c for c in d.conductores if c.id == o[1]), None)
+            if not c:
+                return
+            p = seguimiento.posicion(d, c)
+            self._tip(e.x, e.y, c.nombre, f"{TEXTO_ESTADO_COND.get(c.estado, c.estado)} · {p.texto}")
+
+    def _tip(self, x: float, y: float, titulo: str, sub: str) -> None:
+        f1, f2 = F(13, True), F(12)
+        w = max(tkfont.Font(font=f1).measure(titulo), tkfont.Font(font=f2).measure(sub)) + px(24)
+        h = px(50)
+        x0 = min(x + px(14), self.winfo_width() - w - px(8))
+        y0 = max(px(8), y - h - px(10))
+        rrect(self, x0, y0, x0 + w, y0 + h, px(10), fill=T.HUD, outline="", tags="tip")
+        self.create_text(x0 + px(12), y0 + px(17), text=titulo, anchor="w", fill="#FFFFFF", font=f1, tags="tip")
+        self.create_text(x0 + px(12), y0 + px(35), text=sub, anchor="w", fill="#C7C7CC", font=f2, tags="tip")
+
+    # ---- dibujo
+    def poner_tema(self, oscuro: bool) -> None:
+        self.oscuro = oscuro
+        self.tema = MAPA_OSCURO if oscuro else MAPA_CLARO
+        self.redibujar()
+
+    def redibujar(self) -> None:
+        if not self._listo:
+            return
+        t = self.tema
+        self.configure(bg=t["mar"])
+        self.delete("est")
+        self._huellas = []
+        self._dibujar_tierra()
+        d = self.app.d
+        activas = {c.id: c for c in d.ciudades if c.activo}
+        if self.capas["red"]:
+            for r in d.rutas:
+                if r.activo and r.origen in activas and r.destino in activas:
+                    a, b = activas[r.origen], activas[r.destino]
+                    x1, y1 = self._p(a.lat, a.lon)
+                    x2, y2 = self._p(b.lat, b.lon)
+                    self.create_line(x1, y1, x2, y2, fill=t["red"], width=px(1.4), tags="est")
+        for ruta in sorted(self.rutas, key=lambda r: r.get("sel", False)):
+            self._dibujar_ruta(ruta)
+        en_ruta = {i for r in self.rutas if r.get("sel") for i in r.get("ids", [])}
+        marcados = en_ruta | {x for x in (self.origen, self.destino) if x}
+        ocupado: list[tuple[float, float, float, float]] = []
+        fuente = F(12, True)
+        medidor = tkfont.Font(font=fuente)
+        if self.capas["ciudades"]:
+            # primero las ciudades marcadas, así sus nombres ganan los espacios
+            orden = sorted(activas.values(), key=lambda c: c.id not in marcados)
+            for c in orden:
+                x, y = self._p(c.lat, c.lon)
+                if not (-20 < x < self.winfo_width() + 20 and -20 < y < self.winfo_height() + 20):
+                    continue
+                self._huellas.append(("ciudad", c.id, x, y))
+                grande = c.id in marcados
+                r = px(5.5 if grande else 3.8)
+                self.create_oval(x - r, y - r, x + r, y + r, fill=t["ciudad"], outline=t["ciudad_borde"] if not grande else T.TEXTO,
+                                 width=px(1.6), tags="est")
+                mostrar = self.capas["nombres"]
+                if mostrar:
+                    ancho = medidor.measure(c.nombre)
+                    alto = px(13)
+                    for dx, dy, anc in ((r + px(4), 0, "w"), (-(r + px(4)), 0, "e"), (0, -(r + px(9)), "s"), (0, r + px(9), "n")):
+                        x0 = x + dx if anc == "w" else (x + dx - ancho if anc == "e" else x - ancho / 2)
+                        caja = (x0 - 2, y + dy - alto / 2 - 1 if anc in "we" else (y + dy - alto if anc == "s" else y + dy),
+                                x0 + ancho + 2, 0)
+                        caja = (caja[0], caja[1], caja[2], caja[1] + alto + 2)
+                        if any(not (caja[2] < o[0] or caja[0] > o[2] or caja[3] < o[1] or caja[1] > o[3]) for o in ocupado):
+                            continue
+                        ocupado.append(caja)
+                        self._texto_con_halo(x + dx, y + dy, c.nombre, anc, fuente, T.TEXTO if grande and not self.oscuro else t["texto"],
+                                             t["halo"])
+                        break
+        self._dibujar_extremos()
+        self._dibujar_ui()
+        self._tick_dinamico()
+
+    def _dibujar_tierra(self) -> None:
+        t = self.tema
+        def poligono(pts, **kw):
+            plano = []
+            for lat, lon in pts:
+                plano += list(self._p(lat, lon))
+            self.create_polygon(plano, tags="est", **kw)
+        for vecino in VECINOS:
+            poligono(vecino, fill=t["otros"], outline=t["borde"], width=px(1))
+        poligono(COLOMBIA, fill=t["tierra"], outline=t["borde"], width=px(2.2), joinstyle="round")
+        for nombre, lat, lon in PAISES:
+            x, y = self._p(lat, lon)
+            agua = nombre.startswith(("Mar", "Océano"))
+            self.create_text(x, y, text=nombre if agua else nombre, fill=t["agua"] if agua else t["pais"],
+                             font=(_FAMILIA, -px(12 if not agua else 12), "italic" if agua else "bold"), tags="est")
+
+    def _texto_con_halo(self, x, y, texto, anc, fuente, color, halo) -> None:
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)):
+            self.create_text(x + dx, y + dy, text=texto, anchor=anc, fill=halo, font=fuente, tags="est")
+        self.create_text(x, y, text=texto, anchor=anc, fill=color, font=fuente, tags="est")
+
+    def _dibujar_ruta(self, ruta: dict) -> None:
+        pts = []
+        for lat, lon in ruta["pts"]:
+            pts += list(self._p(lat, lon))
+        if len(pts) < 4:
+            return
+        sel = ruta.get("sel", False)
+        color = ruta["color"] if sel else mezclar(ruta["color"], self.tema["tierra"], .45)
+        ancho = px(ruta.get("ancho", 6) if sel else 4)
+        self.create_line(*pts, fill=self.tema["halo"] if not self.oscuro else "#0C1722", width=ancho + px(4), capstyle="round",
+                         joinstyle="round", tags="est")
+        self.create_line(*pts, fill=color, width=ancho, capstyle="round", joinstyle="round", tags="est")
+
+    def _dibujar_extremos(self) -> None:
+        d = self.app.d
+        por_id = {c.id: c for c in d.ciudades}
+        for ident, color, letra in ((self.origen, T.OK, "A"), (self.destino, T.PELIGRO, "B")):
+            c = por_id.get(ident) if ident else None
+            if not c:
+                continue
+            x, y = self._p(c.lat, c.lon)
+            self.create_polygon(x, y, x - px(9), y - px(20), x + px(9), y - px(20), fill=color, outline="", tags="est")
+            self.create_oval(x - px(12), y - px(36), x + px(12), y - px(12), fill=color, outline="#FFFFFF", width=px(2.5), tags="est")
+            self.create_text(x, y - px(24), text=letra, fill="#FFFFFF", font=F(13, True), tags="est")
+
+    def _tick_dinamico(self) -> None:
+        """Lo que se mueve: conductores, vehículo del viaje, línea animada de la ruta."""
+        self.delete("din")
+        if not self._listo:
+            return
+        self._huellas = [h for h in self._huellas if h[0] != "cond"]
+        d = self.app.d
+        t = self.tema
+        for ruta in self.rutas:
+            if ruta.get("sel") and len(ruta["pts"]) > 1 and ruta.get("animar", True):
+                pts = []
+                for lat, lon in ruta["pts"]:
+                    pts += list(self._p(lat, lon))
+                self.create_line(*pts, fill="#FFFFFF", width=px(2), dash=(px(2), px(10)), dashoffset=-int(self.fase * 18) % px(12),
+                                 capstyle="round", tags="din")
+        if self.capas["conductores"]:
+            for c in d.conductores:
+                if not c.activo:
+                    continue
+                p = seguimiento.posicion(d, c)
+                if not p.ok:
+                    continue
+                x, y = self._p(p.lat, p.lon)
+                if not (-30 < x < self.winfo_width() + 30 and -30 < y < self.winfo_height() + 30):
+                    continue
+                self._huellas.append(("cond", c.id, x, y))
+                col = COLOR_ESTADO_COND.get(c.estado, "#8E8E93")
+                sel = c.id == self.cond_sel
+                if c.estado == "en_ruta" or sel:
+                    r = px(11 + 4 * math.sin(self.fase * 3))
+                    self.create_oval(x - r, y - r, x + r, y + r, fill=mezclar(col, t["tierra"], .72), outline="", tags="din")
+                r = px(9 if sel else 7.5)
+                self.create_oval(x - r, y - r, x + r, y + r, fill=col, outline="#FFFFFF", width=px(2.2), tags="din")
+                self.create_rectangle(x - px(3.6), y - px(2), x + px(3.6), y + px(2.4), fill="#FFFFFF", outline="", tags="din")
+                if sel:
+                    self._texto_con_halo_din(x, y - px(16), c.nombre, F(12, True), T.TEXTO if not self.oscuro else t["texto"], t["halo"])
+        if self.vehiculo:
+            lat, lon, rumbo = self.vehiculo
+            x, y = self._p(lat, lon)
+            r = px(20 + 3 * math.sin(self.fase * 4))
+            self.create_oval(x - r, y - r, x + r, y + r, fill=mezclar(T.ACENTO, t["tierra"], .8), outline="", tags="din")
+            a = math.radians(rumbo)
+            pts = []
+            for dx, dy in ((0, -15), (10, 11), (0, 6), (-10, 11)):
+                pts += [x + px(dx) * math.cos(a) - px(dy) * math.sin(a), y + px(dx) * math.sin(a) + px(dy) * math.cos(a)]
+            self.create_polygon(pts, fill=T.ACENTO, outline="#FFFFFF", width=px(2.4), joinstyle="round", tags="din")
+        self.tag_raise("ui")
+        self.tag_raise("tip")
+
+    def _texto_con_halo_din(self, x, y, texto, fuente, color, halo) -> None:
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            self.create_text(x + dx, y + dy, text=texto, fill=halo, font=fuente, tags="din")
+        self.create_text(x, y, text=texto, fill=color, font=fuente, tags="din")
+
+    # ---- controles encima del mapa (zoom, leyenda, instrucciones del viaje)
+    def _boton_circular(self, x: float, y: float, r: float, dibujo: str, accion) -> None:
+        tag = f"b{dibujo}"
+        self._acciones[tag] = accion
+        fondo = T.HUD if self.oscuro else "#FFFFFF"
+        fg = "#FFFFFF" if self.oscuro else T.TEXTO
+        self.create_oval(x - r + 1, y - r + 3, x + r + 1, y + r + 3, fill=mezclar(self.tema["mar"], "#000000", .12), outline="", tags=("ui", "act:" + tag))
+        self.create_oval(x - r, y - r, x + r, y + r, fill=fondo, outline=T.LINEA if not self.oscuro else "#3A3A3C", tags=("ui", "act:" + tag))
+        if dibujo == "mas":
+            self.create_line(x - r / 2.4, y, x + r / 2.4, y, fill=fg, width=px(2), tags=("ui", "act:" + tag))
+            self.create_line(x, y - r / 2.4, x, y + r / 2.4, fill=fg, width=px(2), tags=("ui", "act:" + tag))
+        elif dibujo == "menos":
+            self.create_line(x - r / 2.4, y, x + r / 2.4, y, fill=fg, width=px(2), tags=("ui", "act:" + tag))
+        elif dibujo == "todo":
+            k = r / 2.2
+            self.create_rectangle(x - k, y - k, x + k, y + k, outline=fg, width=px(1.8), tags=("ui", "act:" + tag))
+            self.create_oval(x - 2, y - 2, x + 2, y + 2, fill=fg, outline="", tags=("ui", "act:" + tag))
+        elif dibujo == "tema":
+            self.create_oval(x - r / 2.4, y - r / 2.4, x + r / 2.4, y + r / 2.4, outline=fg, width=px(1.8), tags=("ui", "act:" + tag))
+            self.create_arc(x - r / 2.4, y - r / 2.4, x + r / 2.4, y + r / 2.4, start=90, extent=180, fill=fg, outline=fg,
+                            tags=("ui", "act:" + tag))
+        elif dibujo == "seguir":
+            self.create_polygon(x, y - r / 2, x + r / 2.6, y + r / 2.4, x, y + r / 6, x - r / 2.6, y + r / 2.4, fill=fg, outline="",
+                                tags=("ui", "act:" + tag))
+
+    def _dibujar_ui(self) -> None:
+        self.delete("ui")
+        self._acciones = {}
+        w, h = self.winfo_width(), self.winfo_height()
+        r = px(19)
+        x = w - px(34)
+        y = h - px(40)
+        self._boton_circular(x, y, r, "todo", lambda: self.ver_todo())
+        self._boton_circular(x, y - px(46), r, "menos", lambda: self._rueda(w / 2, h / 2, 1 / 1.4))
+        self._boton_circular(x, y - px(92), r, "mas", lambda: self._rueda(w / 2, h / 2, 1.4))
+        self._boton_circular(x, y - px(150), r, "tema", lambda: self.poner_tema(not self.oscuro))
+        if self.vehiculo is not None and not self.seguir:
+            self._boton_circular(x, y - px(196), r, "seguir", self._volver_a_seguir)
+        self._dibujar_hud(w, h)
+
+    def _volver_a_seguir(self) -> None:
+        self.seguir = True
+
+    def _dibujar_hud(self, w: int, h: int) -> None:
+        hud = self.hud
+        if not hud:
+            return
+        if hud.get("titulo"):
+            f1, f2 = F(20, True), F(13)
+            ancho = min(w - px(100), max(px(360), tkfont.Font(font=f1).measure(hud["titulo"]) + px(110)))
+            x0, y0 = px(24), px(20)
+            rrect(self, x0, y0, x0 + ancho, y0 + px(76), px(16), fill=T.HUD, outline="", tags="ui")
+            self.create_oval(x0 + px(16), y0 + px(16), x0 + px(60), y0 + px(60), fill=hud.get("color", T.ACENTO), outline="", tags="ui")
+            self.create_text(x0 + px(38), y0 + px(38), text=hud.get("icono", "➜"), fill="#FFFFFF", font=F(22, True), tags="ui")
+            self.create_text(x0 + px(76), y0 + px(27), text=hud["titulo"], anchor="w", fill="#FFFFFF", font=f1, tags="ui")
+            self.create_text(x0 + px(76), y0 + px(53), text=hud.get("sub", ""), anchor="w", fill="#C7C7CC", font=f2, tags="ui")
+        if hud.get("estado"):
+            ancho = min(w - px(100), px(620))
+            alto = px(112)
+            x0 = (w - ancho) / 2 - px(30)
+            y0 = h - alto - px(22)
+            rrect(self, x0, y0, x0 + ancho, y0 + alto, px(18), fill=T.HUD, outline="", tags="ui")
+            e = hud["estado"]
+            self.create_text(x0 + px(24), y0 + px(28), text=e["llegada"], anchor="w", fill="#FFFFFF", font=F(24, True), tags="ui")
+            self.create_text(x0 + px(24), y0 + px(54), text=e["detalle"], anchor="w", fill="#C7C7CC", font=F(13), tags="ui")
+            bx0, bx1, by = x0 + px(24), x0 + ancho - px(24), y0 + px(78)
+            rrect(self, bx0, by, bx1, by + px(8), px(4), fill="#3A3A3C", outline="", tags="ui")
+            if e["avance"] > 0.01:
+                rrect(self, bx0, by, bx0 + (bx1 - bx0) * min(1, e["avance"]), by + px(8), px(4), fill=T.ACENTO, outline="", tags="ui")
+            bx = x0 + ancho - px(24)
+            for i, (txt, cmd) in enumerate(reversed(hud.get("botones", []))):
+                tag = f"hud{i}"
+                self._acciones[tag] = cmd
+                f = F(13, True)
+                bw = tkfont.Font(font=f).measure(txt) + px(28)
+                rrect(self, bx - bw, y0 + px(14), bx, y0 + px(46), px(12), fill="#3A3A3C" if i else T.ACENTO, outline="", tags=("ui", "act:" + tag))
+                self.create_text(bx - bw / 2, y0 + px(30), text=txt, fill="#FFFFFF", font=f, tags=("ui", "act:" + tag))
+                bx -= bw + px(8)
+
+    # ---- animación
+    def _tick(self) -> None:
+        try:
+            if not self.winfo_exists():
+                return
+            if self.winfo_ismapped() and self._listo:
+                self.fase += 0.033
+                v, m = self.vista, self.meta
+                if self.seguir and self.vehiculo:
+                    x, y = self._merc(self.vehiculo[0], self.vehiculo[1])
+                    self.meta = m = [x, y, max(m[2], 2.6)]
+                if abs(v[0] - m[0]) > 1e-6 or abs(v[1] - m[1]) > 1e-6 or abs(v[2] - m[2]) > 1e-3:
+                    for i in range(3):
+                        v[i] += (m[i] - v[i]) * 0.22
+                    self.redibujar()
+                else:
+                    self._tick_dinamico()
+            self._tick_id = self.after(33 if self.winfo_ismapped() else 250, self._tick)
+        except tk.TclError:
+            pass
+
+    # ---- utilidades para las páginas
+    def poner_rutas(self, rutas: list[dict]) -> None:
+        self.rutas = rutas
+        self.redibujar()
+
+
+# ===================================================================== páginas
+
+def _nombre_ciudad(d: Datos, id_: str) -> str:
+    return next((c.nombre for c in d.ciudades if c.id == id_), id_)
+
+
+def _pts(d: Datos, ids: list[str]) -> list[tuple[float, float]]:
+    por_id = {c.id: c for c in d.ciudades}
+    return [(por_id[i].lat, por_id[i].lon) for i in ids if i in por_id]
+
+
+def _rumbo(a: tuple[float, float], b: tuple[float, float]) -> float:
+    dx = (b[1] - a[1]) * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.degrees(math.atan2(dx, b[0] - a[0])) % 360
+
+
+def _hora(t: datetime) -> str:
+    return t.strftime("%H:%M")
+
+
+class PaginaViaje(tk.Frame):
+    """Planificador de viajes: compara las tres rutas y permite recorrer la elegida con navegación."""
+    nombre = "Viajar"
+
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
+        self.app = app
+        self.analisis: Analisis | None = None
+        self.sel = "rapida"
+        self.viaje: dict | None = None
+        self._job = None
+        self.ids_ciudad: dict[str, str] = {}
+        self.ids_vehiculo: dict[str, str] = {}
+
+        self.panel = tk.Frame(self, bg=T.FONDO, width=px(430))
+        self.panel.pack(side="left", fill="y")
+        self.panel.pack_propagate(False)
+        tk.Frame(self, bg=T.LINEA, width=1).pack(side="left", fill="y")
+        self.mapa = MapaCanvas(self, app)
+        self.mapa.pack(side="left", fill="both", expand=True)
+        self.mapa.al_click_ciudad = self._click_mapa
+        self.scroll = Desplazable(self.panel)
+        self.scroll.pack(fill="both", expand=True)
+        marco = tk.Frame(self.scroll.interior, bg=T.FONDO)
+        marco.pack(fill="x", padx=px(18), pady=px(16))
+
+        etiqueta(marco, "Planifica tu viaje", 24, True, fondo=T.FONDO).pack(anchor="w")
+        etiqueta(marco, "Compara la ruta más rápida, la más corta y la más económica entre capitales.", 13, color=T.SUAVE,
+                 fondo=T.FONDO, wraplength=px(380), justify="left").pack(anchor="w", pady=(2, 14))
+
+        busc = tarjeta(marco)
+        busc.pack(fill="x")
+        fila = tk.Frame(busc.cuerpo, bg=T.TARJETA)
+        fila.pack(fill="x")
+        self.guia = tk.Canvas(fila, width=px(24), height=px(86), bg=T.TARJETA, highlightthickness=0)
+        self.guia.pack(side="left", padx=(0, px(8)))
+        self.guia.create_oval(px(5), px(11), px(19), px(25), fill=T.OK, outline="")
+        self.guia.create_line(px(12), px(32), px(12), px(52), fill=T.TENUE, dash=(2, 4), width=px(2))
+        self.guia.create_rectangle(px(6), px(58), px(18), px(70), fill=T.PELIGRO, outline="")
+        centro = tk.Frame(fila, bg=T.TARJETA)
+        centro.pack(side="left", fill="x", expand=True)
+        self.c_origen = CiudadBox(centro)
+        self.c_origen.pack(fill="x", pady=(0, px(10)))
+        self.c_destino = CiudadBox(centro)
+        self.c_destino.pack(fill="x")
+        Boton(fila, "↕", self.intercambiar, ancho=38, alto=38, suave=True, tam=16).pack(side="left", padx=(px(8), 0))
+        tk.Frame(busc.cuerpo, bg=T.TARJETA, height=px(10)).pack()
+        self.c_vehiculo = ttk.Combobox(busc.cuerpo, state="readonly", font=F(13))
+        self.c_vehiculo.pack(fill="x")
+        self.info_comb = etiqueta(busc.cuerpo, "", 12, color=T.SUAVE, anchor="w", justify="left", wraplength=px(370))
+        self.info_comb.pack(fill="x", pady=(8, 10))
+        Boton(busc.cuerpo, "Buscar rutas", self.calcular, primario=True, alto=42, tam=14).pack(fill="x")
+        self.aviso = etiqueta(busc.cuerpo, "", 12, color=T.PELIGRO, anchor="w", justify="left", wraplength=px(370))
+        self.aviso.pack(fill="x")
+
+        self.res = tk.Frame(marco, bg=T.FONDO)
+        self.res.pack(fill="x", pady=(14, 0))
+        self.vacio = etiqueta(self.res, "Elige origen y destino, o toca dos ciudades en el mapa.", 13, color=T.SUAVE, fondo=T.FONDO,
+                              wraplength=px(380), justify="left")
+        self.vacio.pack(anchor="w")
+        self._siguiente_toque = "origen"
+        for c in (self.c_origen, self.c_destino):
+            c.bind("<<ComboboxSelected>>", lambda _e: self._previsualizar())
+        self.c_vehiculo.bind("<<ComboboxSelected>>", lambda _e: self._info_combustible())
+
+    # ---- datos de los selectores
     def refrescar(self) -> None:
+        d = self.app.d
+        ciudades = sorted((c for c in d.ciudades if c.activo), key=lambda c: c.nombre)
+        self.ids_ciudad = {f"{c.nombre} · {c.departamento}": c.id for c in ciudades}
+        nombres = list(self.ids_ciudad)
+        self.c_origen.poner(nombres)
+        self.c_destino.poner(nombres)
+        for combo, por_defecto in ((self.c_origen, "BOG"), (self.c_destino, "PEI")):
+            if combo.get() not in self.ids_ciudad:
+                combo.set(next((n for n, i in self.ids_ciudad.items() if i == por_defecto), nombres[0] if nombres else ""))
+        veh = [v for v in d.vehiculos if v.activo]
+        self.ids_vehiculo = {f"{v.placa} · {v.marca} {v.modelo}": v.placa for v in veh}
+        self.c_vehiculo["values"] = list(self.ids_vehiculo)
+        if self.c_vehiculo.get() not in self.ids_vehiculo:
+            self.c_vehiculo.set(next(iter(self.ids_vehiculo), ""))
+        self._info_combustible()
+        self.mapa.redibujar()
+        if self.analisis and not self.viaje:      # los datos cambiaron: el resultado anterior ya no vale
+            self.analisis = None
+            self._limpiar_resultados()
+            self.mapa.poner_rutas([])
+        self._previsualizar(False)
+
+    def _info_combustible(self) -> None:
+        v = buscar_vehiculo(self.app.d, self.ids_vehiculo.get(self.c_vehiculo.get(), ""))
+        if not v:
+            self.info_comb.config(text="Agrega un vehículo en Datos para calcular el combustible.")
+        elif not self.app.fav.hay():
+            self.info_comb.config(text=f"{v.categoria.title()} · {v.km_por_galon:.0f} km/gal · {v.combustible}.\n"
+                                       "Elige tu gasolinera favorita (arriba a la derecha) para calcular el combustible.")
+        else:
+            try:
+                p = self.app.fav.precio_galon(self.app.d, v)
+                self.info_comb.config(text=f"{v.categoria.title()} · {v.km_por_galon:.0f} km/gal · {v.combustible} a {pesos(p)}/gal en {self.app.fav.marca}")
+            except ValueError as e:
+                self.info_comb.config(text=str(e))
+
+    def _id(self, combo) -> str:
+        return self.ids_ciudad.get(combo.get(), "")
+
+    def _previsualizar(self, ajustar: bool = True) -> None:
+        """Marca origen y destino en el mapa mientras se eligen."""
+        o, t = self._id(self.c_origen), self._id(self.c_destino)
+        self.mapa.origen, self.mapa.destino = o or None, t or None
+        if not self.analisis:
+            self.mapa.redibujar()
+            if ajustar and o and t:
+                self.mapa.ver_puntos(_pts(self.app.d, [o, t]), margen=0.55)
+
+    def _click_mapa(self, id_: str) -> None:
+        if self.viaje:
+            return
+        nombre = next((n for n, i in self.ids_ciudad.items() if i == id_), None)
+        if not nombre:
+            return
+        if self._siguiente_toque == "origen":
+            self.c_origen.set(nombre)
+            self._siguiente_toque = "destino"
+        else:
+            self.c_destino.set(nombre)
+            self._siguiente_toque = "origen"
+        self.analisis = None
+        self._limpiar_resultados()
+        self.mapa.poner_rutas([])
+        self._previsualizar(False)
+
+    def intercambiar(self) -> None:
+        o, t = self.c_origen.get(), self.c_destino.get()
+        self.c_origen.set(t)
+        self.c_destino.set(o)
+        self._previsualizar()
+
+    # ---- cálculo
+    def calcular(self) -> None:
+        self.detener_viaje()
+        self.aviso.config(text="")
+        o, t = self._id(self.c_origen), self._id(self.c_destino)
+        if not o or not t:
+            self.aviso.config(text="Elige el origen y el destino de la lista.")
+            return
+        if not self.app.fav.hay():
+            self.aviso.config(text="Primero elige tu gasolinera favorita: el combustible se calcula solo con su precio.")
+            self.app.pedir_favorita()
+            return
+        v = buscar_vehiculo(self.app.d, self.ids_vehiculo.get(self.c_vehiculo.get(), ""))
+        if v is None:
+            self.aviso.config(text="Elige un vehículo activo.")
+            return
+        try:
+            self.analisis = analizar(self.app.d, o, t, v, self.app.fav)
+        except ValueError as e:
+            self.analisis = None
+            self.aviso.config(text=str(e))
+            self._limpiar_resultados()
+            self.mapa.poner_rutas([])
+            return
+        self.vehiculo_sel = v
+        self.sel = "economica" if (self.analisis.economica.camino.nodos != self.analisis.rapida.camino.nodos
+                                   and self.analisis.economica.resumen.total < self.analisis.rapida.resumen.total) else "rapida"
+        self._construir_resultados()
+        self.app.mensaje(f"Rutas calculadas: {_nombre_ciudad(self.app.d, o)} → {_nombre_ciudad(self.app.d, t)}")
+
+    def _opciones(self) -> dict[str, Opcion]:
+        a = self.analisis
+        return {"rapida": a.rapida, "corta": a.corta, "economica": a.economica}
+
+    def _limpiar_resultados(self) -> None:
+        for w in self.res.winfo_children():
+            w.destroy()
+        self.vacio = etiqueta(self.res, "Elige origen y destino, o toca dos ciudades en el mapa.", 13, color=T.SUAVE, fondo=T.FONDO,
+                              wraplength=px(380), justify="left")
+        self.vacio.pack(anchor="w")
+
+    def _construir_resultados(self) -> None:
+        for w in self.res.winfo_children():
+            w.destroy()
+        ops = self._opciones()
+        mejor_t = min(o.resumen.minutos for o in ops.values())
+        mejor_c = min(o.resumen.total for o in ops.values())
+        mejor_k = min(o.resumen.km for o in ops.values())
+        etiqueta(self.res, "Rutas disponibles", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(0, 8))
+        self.tarjetas: dict[str, tk.Frame] = {}
+        for clave in ("rapida", "economica", "corta"):
+            op = ops[clave]
+            r = op.resumen
+            marcas = []
+            if r.minutos == mejor_t:
+                marcas.append(("Más rápida", COLOR_OPCION["rapida"]))
+            if r.total == mejor_c:
+                marcas.append(("Más barata", COLOR_OPCION["economica"]))
+            if r.km == mejor_k:
+                marcas.append(("Más corta", COLOR_OPCION["corta"]))
+            t = tk.Frame(self.res, bg=T.TARJETA, highlightthickness=2, highlightbackground=T.LINEA, bd=0, cursor="hand2")
+            t.pack(fill="x", pady=(0, px(8)))
+            barra = tk.Frame(t, bg=COLOR_OPCION[clave], width=px(6))
+            barra.pack(side="left", fill="y")
+            cuerpo = tk.Frame(t, bg=T.TARJETA)
+            cuerpo.pack(side="left", fill="both", expand=True, padx=px(12), pady=px(10))
+            sup = tk.Frame(cuerpo, bg=T.TARJETA)
+            sup.pack(fill="x")
+            etiqueta(sup, NOMBRE_OPCION[clave], 13, True, color=COLOR_OPCION[clave]).pack(side="left")
+            etiqueta(sup, pesos(r.total), 17, True).pack(side="right")
+            med = tk.Frame(cuerpo, bg=T.TARJETA)
+            med.pack(fill="x", pady=(2, 0))
+            etiqueta(med, horas(r.minutos), 20, True).pack(side="left")
+            etiqueta(med, f"{r.km:.0f} km · {r.peajes} peaje{'' if r.peajes == 1 else 's'}", 12, color=T.SUAVE).pack(side="right")
+            via = " → ".join(_nombre_ciudad(self.app.d, n) for n in op.camino.nodos)
+            etiqueta(cuerpo, "Por " + via, 12, color=T.SUAVE, anchor="w", justify="left", wraplength=px(330)).pack(fill="x", pady=(4, 0))
+            if marcas:
+                chips = tk.Frame(cuerpo, bg=T.TARJETA)
+                chips.pack(fill="x", pady=(6, 0))
+                for texto, color in marcas:
+                    Etiqueta(chips, texto, color).pack(side="left", padx=(0, 6))
+            self._enlazar(t, clave)
+            self.tarjetas[clave] = t
+        self.detalle = tk.Frame(self.res, bg=T.FONDO)
+        self.detalle.pack(fill="x")
+        self._seleccionar(self.sel, ajustar=True)
+
+    def _enlazar(self, w, clave: str) -> None:
+        w.bind("<Button-1>", lambda _e, c=clave: self._seleccionar(c))
+        for h in w.winfo_children():
+            self._enlazar(h, clave)
+
+    def _seleccionar(self, clave: str, ajustar: bool = False) -> None:
+        if self.viaje:
+            return
+        self.sel = clave
+        for k, t in self.tarjetas.items():
+            t.config(highlightbackground=COLOR_OPCION[k] if k == clave else T.LINEA)
+        ops = self._opciones()
+        rutas = []
+        orden = [k for k in ("corta", "economica", "rapida") if k != clave] + [clave]
+        for k in orden:
+            ids = ops[k].camino.nodos
+            rutas.append({"pts": _pts(self.app.d, ids), "ids": ids, "color": COLOR_OPCION[k], "ancho": 7, "sel": k == clave})
+        self.mapa.origen, self.mapa.destino = self.analisis.rapida.camino.nodos[0], self.analisis.rapida.camino.nodos[-1]
+        self.mapa.poner_rutas(rutas)
+        if ajustar:
+            todas = sum((r["pts"] for r in rutas), [])
+            self.mapa.ver_puntos(todas, margen=0.66)
+        self._construir_detalle()
+
+    def _construir_detalle(self) -> None:
+        for w in self.detalle.winfo_children():
+            w.destroy()
+        d = self.app.d
+        op = self._opciones()[self.sel]
+        r = op.resumen
+        v = self.vehiculo_sel
+        # desglose de costo
+        etiqueta(self.detalle, "Costo del viaje", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(10, 8))
+        c = tarjeta(self.detalle)
+        c.pack(fill="x")
+        for texto, valor, fuerte in ((f"Peajes ({r.peajes})", pesos(r.costo_peajes), False),
+                                     (f"Combustible ({r.galones:.1f} gal {v.combustible})", pesos(r.costo_combustible), False),
+                                     ("Total estimado", pesos(r.total), True)):
+            f = tk.Frame(c.cuerpo, bg=T.TARJETA)
+            f.pack(fill="x", pady=px(2))
+            etiqueta(f, texto, 13, fuerte, color=T.TEXTO if fuerte else T.SUAVE).pack(side="left")
+            etiqueta(f, valor, 14 if fuerte else 13, fuerte).pack(side="right")
+        etiqueta(c.cuerpo, f"Combustible a precio de {self.app.fav.marca}.", 11, color=T.TENUE, anchor="w").pack(fill="x", pady=(4, 0))
+        Boton(self.detalle, "Iniciar viaje con navegación", self.iniciar_viaje, primario=True, alto=44, tam=14,
+              fondo=T.FONDO).pack(fill="x", pady=(12, 0))
+
+        # itinerario
+        etiqueta(self.detalle, "Itinerario", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(18, 8))
+        it = tarjeta(self.detalle, 12)
+        it.pack(fill="x")
+        nodos = op.camino.nodos
+        for i, n in enumerate(nodos):
+            fila = tk.Frame(it.cuerpo, bg=T.TARJETA)
+            fila.pack(fill="x")
+            g = tk.Canvas(fila, width=px(22), height=px(46), bg=T.TARJETA, highlightthickness=0)
+            g.pack(side="left")
+            col = T.OK if i == 0 else (T.PELIGRO if i == len(nodos) - 1 else T.ACENTO)
+            if i > 0:
+                g.create_line(px(11), 0, px(11), px(17), fill=T.LINEA, width=px(3))
+            if i < len(nodos) - 1:
+                g.create_line(px(11), px(23), px(11), px(46), fill=T.LINEA, width=px(3))
+            g.create_oval(px(5), px(11), px(17), px(23), fill=col, outline="")
+            txt = tk.Frame(fila, bg=T.TARJETA)
+            txt.pack(side="left", fill="x", expand=True, padx=(px(8), 0))
+            etiqueta(txt, _nombre_ciudad(d, n), 13, True, anchor="w").pack(fill="x", pady=(px(8), 0))
+            if i < len(nodos) - 1:
+                tr = buscar_ruta(d, n, nodos[i + 1])
+                if tr:
+                    etiqueta(txt, f"{tr.km:.0f} km · {horas(tr.minutos)}" + (f" · {tr.peajes} peaje{'' if tr.peajes == 1 else 's'}" if tr.peajes else ""),
+                             12, color=T.SUAVE, anchor="w").pack(fill="x")
+
+        # recomendaciones
+        etiqueta(self.detalle, "Recomendaciones", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(18, 8))
+        rc = tarjeta(self.detalle, 12)
+        rc.pack(fill="x", pady=(0, px(20)))
+        for s in self.analisis.alertas:
+            if s.startswith("Ahorro"):
+                col, ico = T.OK, "$"
+            elif s.startswith(("Viaje de", "Los peajes", "La categoría")):
+                col, ico = T.AVISO, "!"
+            else:
+                col, ico = T.ACENTO, "i"
+            f = tk.Frame(rc.cuerpo, bg=T.TARJETA)
+            f.pack(fill="x", pady=px(5))
+            ic = tk.Canvas(f, width=px(26), height=px(26), bg=T.TARJETA, highlightthickness=0)
+            ic.pack(side="left", anchor="n")
+            ic.create_oval(1, 1, px(25), px(25), fill=mezclar(col, "#FFFFFF", .85), outline="")
+            ic.create_text(px(13), px(13), text=ico, fill=col, font=F(13, True))
+            etiqueta(f, s, 12, anchor="w", justify="left", wraplength=px(320)).pack(side="left", fill="x", expand=True, padx=(px(10), 0))
+
+    # ---- navegación (recorrido simulado)
+    def iniciar_viaje(self) -> None:
+        if not self.analisis:
+            return
+        d = self.app.d
+        op = self._opciones()[self.sel]
+        nodos = op.camino.nodos
+        tramos = []
+        for a, b in zip(nodos, nodos[1:]):
+            r = buscar_ruta(d, a, b)
+            if r:
+                tramos.append((a, b, float(r.minutos), r.km))
+        self.viaje = {"nodos": nodos, "tramos": tramos, "t": 0.0, "total": sum(x[2] for x in tramos), "pausa": False,
+                      "vel": 60, "ini": datetime.now(), "fin": False, "resumen": op.resumen}
+        self.mapa.rutas = [{"pts": _pts(d, nodos), "ids": nodos, "color": COLOR_OPCION[self.sel], "ancho": 8, "sel": True}]
+        self.mapa.origen, self.mapa.destino = nodos[0], nodos[-1]
+        self.mapa.seguir = True
+        self.mapa.meta[2] = 3.2
+        self.app.mensaje("Navegación iniciada. Puedes pausar o cambiar la velocidad de la simulación.")
+        self._bucle_viaje()
+
+    def detener_viaje(self) -> None:
+        if self._job:
+            self.after_cancel(self._job)
+            self._job = None
+        if self.viaje:
+            self.viaje = None
+            self.mapa.vehiculo = None
+            self.mapa.hud = None
+            self.mapa.seguir = False
+            if self.analisis:
+                self._seleccionar(self.sel, ajustar=True)
+            else:
+                self.mapa.redibujar()
+
+    def _posicion(self, t: float):
+        v = self.viaje
+        d = self.app.d
+        acum = 0.0
+        por_id = {c.id: c for c in d.ciudades}
+        for i, (a, b, mins, km) in enumerate(v["tramos"]):
+            if t <= acum + mins or i == len(v["tramos"]) - 1:
+                f = 0.0 if mins <= 0 else max(0.0, min(1.0, (t - acum) / mins))
+                ca, cb = por_id[a], por_id[b]
+                lat, lon = ca.lat + (cb.lat - ca.lat) * f, ca.lon + (cb.lon - ca.lon) * f
+                return lat, lon, _rumbo((ca.lat, ca.lon), (cb.lat, cb.lon)), i, f
+            acum += mins
+        return None
+
+    def _bucle_viaje(self) -> None:
+        v = self.viaje
+        if not v:
+            return
+        d = self.app.d
+        if not v["pausa"] and not v["fin"]:
+            v["t"] = min(v["total"], v["t"] + v["vel"] * 0.04)
+        pos = self._posicion(v["t"])
+        if pos:
+            lat, lon, rumbo, i, f = pos
+            self.mapa.vehiculo = (lat, lon, rumbo)
+            restante = max(0.0, v["total"] - v["t"])
+            km_rest = sum(x[3] for x in v["tramos"][i + 1:]) + v["tramos"][i][3] * (1 - f)
+            llegada = datetime.now() + timedelta(minutes=restante)
+            a, b, mins, km = v["tramos"][i]
+            if restante <= 0.01:
+                v["fin"] = True
+            if v["fin"]:
+                destino = _nombre_ciudad(d, v["nodos"][-1])
+                r = v["resumen"]
+                hud = {"titulo": f"¡Llegaste a {destino}!", "sub": f"{r.km:.0f} km en {horas(r.minutos)} · {pesos(r.total)} en total",
+                       "icono": "✓", "color": T.OK,
+                       "estado": {"llegada": "Viaje terminado", "detalle": f"Costo: {pesos(r.peajes and r.costo_peajes)} de peajes + {pesos(r.costo_combustible)} de combustible",
+                                  "avance": 1.0},
+                       "botones": [("Cerrar", self.detener_viaje)]}
+            else:
+                nombre_sig = _nombre_ciudad(d, b)
+                km_tramo = km * (1 - f)
+                hud = {"titulo": f"Siga hacia {nombre_sig}", "sub": f"en {km_tramo:.0f} km · saliendo de {_nombre_ciudad(d, a)}",
+                       "icono": "➜", "color": T.ACENTO,
+                       "estado": {"llegada": f"Llegada {_hora(llegada)}", "detalle": f"{horas(int(restante + 0.5))} · {km_rest:.0f} km restantes",
+                                  "avance": v["t"] / v["total"] if v["total"] else 1.0},
+                       "botones": [("Finalizar", self.detener_viaje), ("Reanudar" if v["pausa"] else "Pausar", self._alternar_pausa),
+                                   (f"Velocidad ×{v['vel']}", self._cambiar_vel)]}
+            self.mapa.hud = hud
+            self.mapa._dibujar_ui()
+            self.mapa._tick_dinamico()
+        self._job = self.after(40, self._bucle_viaje)
+
+    def _alternar_pausa(self) -> None:
+        if self.viaje:
+            self.viaje["pausa"] = not self.viaje["pausa"]
+
+    def _cambiar_vel(self) -> None:
+        if self.viaje:
+            vels = [15, 60, 180, 600]
+            self.viaje["vel"] = vels[(vels.index(self.viaje["vel"]) + 1) % len(vels)] if self.viaje["vel"] in vels else 60
+
+    def al_salir(self) -> None:
         pass
 
 
-class PestanaPersistencia(ttk.Frame if tk else object):
-    titulo = "Persistencia"
+class PaginaConductores(tk.Frame):
+    """Seguimiento de conductores: dónde está cada uno, cuánto tarda en llegar y simulación del avance."""
+    nombre = "Conductores"
 
-    def __init__(self, app: "App") -> None:
-        super().__init__(app.cuaderno, padding=16)
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
         self.app = app
-        ttk.Label(self, text="Persistencia de los datos", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(self, justify="left", wraplength=800, text=(
-            "Los datos se guardan en archivos CSV (uno por entidad) dentro de una carpeta. Al abrir el programa se elige entre "
-            "cargar los datos reales de esa carpeta o empezar vacío.")).pack(anchor="w", pady=8)
-        self.carpeta = ttk.Label(self, font=("Segoe UI", 10))
-        self.carpeta.pack(anchor="w", pady=4)
-        fila = ttk.Frame(self)
-        fila.pack(anchor="w", pady=8)
-        ttk.Button(fila, text="Guardar en archivo", command=app.guardar).pack(side="left", padx=4)
-        ttk.Button(fila, text="Cargar desde archivo", command=app.cargar_desde_dialogo).pack(side="left", padx=4)
-        ttk.Button(fila, text="Iniciar vacío", command=app.iniciar_vacio).pack(side="left", padx=4)
-        ttk.Button(fila, text="Exportar identificación de los estudiantes (.txt)", command=app.exportar).pack(side="left", padx=4)
+        self.corriendo = False
+        self._job = None
+        self.ids_ciudad: dict[str, str] = {}
+        self.sel: str | None = None
+        self.eventos: list[str] = []
+
+        self.panel = tk.Frame(self, bg=T.FONDO, width=px(430))
+        self.panel.pack(side="left", fill="y")
+        self.panel.pack_propagate(False)
+        tk.Frame(self, bg=T.LINEA, width=1).pack(side="left", fill="y")
+        self.mapa = MapaCanvas(self, app)
+        self.mapa.pack(side="left", fill="both", expand=True)
+        self.mapa.al_click_conductor = self.elegir
+        self.mapa.al_click_ciudad = self._click_ciudad
+        self.scroll = Desplazable(self.panel)
+        self.scroll.pack(fill="both", expand=True)
+        marco = tk.Frame(self.scroll.interior, bg=T.FONDO)
+        marco.pack(fill="x", padx=px(18), pady=px(16))
+
+        etiqueta(marco, "Conductores", 24, True, fondo=T.FONDO).pack(anchor="w")
+        etiqueta(marco, "Mira dónde está cada conductor, cuándo llegaría a una ciudad y quién está más cerca.", 13, color=T.SUAVE,
+                 fondo=T.FONDO, wraplength=px(380), justify="left").pack(anchor="w", pady=(2, 14))
+
+        busc = tarjeta(marco)
+        busc.pack(fill="x")
+        etiqueta(busc.cuerpo, "¿A qué ciudad necesitas un conductor?", 13, True, anchor="w").pack(fill="x", pady=(0, 8))
+        self.c_destino = CiudadBox(busc.cuerpo)
+        self.c_destino.pack(fill="x")
+        self.c_destino.bind("<<ComboboxSelected>>", lambda _e: self.actualizar())
+        fila = tk.Frame(busc.cuerpo, bg=T.TARJETA)
+        fila.pack(fill="x", pady=(10, 0))
+        Boton(fila, "Buscar el más cercano", self.actualizar, primario=True, alto=40).pack(side="left", fill="x", expand=True)
+        Boton(fila, "Quitar", self._quitar_destino, alto=40, suave=True).pack(side="left", padx=(px(8), 0))
+
+        sim = tarjeta(marco)
+        sim.pack(fill="x", pady=(px(12), 0))
+        sup = tk.Frame(sim.cuerpo, bg=T.TARJETA)
+        sup.pack(fill="x")
+        etiqueta(sup, "Simulación", 13, True).pack(side="left")
+        self.reloj = etiqueta(sup, "", 13, True, color=T.ACENTO)
+        self.reloj.pack(side="right")
+        etiqueta(sim.cuerpo, "Minutos que avanza cada paso", 12, color=T.SUAVE, anchor="w").pack(fill="x", pady=(10, 4))
+        self.paso = tk.IntVar(value=30)
+        Segmentado(sim.cuerpo, [("15", 15), ("30", 30), ("60", 60), ("120", 120), ("240", 240)], 30,
+                   lambda v: self.paso.set(v)).pack(fill="x")
+        f3 = tk.Frame(sim.cuerpo, bg=T.TARJETA)
+        f3.pack(fill="x", pady=(8, 0))
+        self.b_play = Boton(f3, "▶  En vivo", self.alternar, primario=True, alto=38)
+        self.b_play.pack(side="left", fill="x", expand=True)
+        Boton(f3, "Avanzar un paso", self.avanzar, alto=38).pack(side="left", padx=(px(8), 0))
+        self.registro = tk.Frame(sim.cuerpo, bg=T.TARJETA)
+        self.registro.pack(fill="x")
+
+        etiqueta(marco, "En la carretera", 15, True, fondo=T.FONDO).pack(anchor="w", pady=(18, 8))
+        self.lista = tk.Frame(marco, bg=T.FONDO)
+        self.lista.pack(fill="x", pady=(0, px(20)))
+
+    def refrescar(self) -> None:
+        d = self.app.d
+        ciudades = sorted((c for c in d.ciudades if c.activo), key=lambda c: c.nombre)
+        self.ids_ciudad = {f"{c.nombre} · {c.departamento}": c.id for c in ciudades}
+        self.c_destino.poner(list(self.ids_ciudad))
+        if self.c_destino.get() and self.c_destino.get() not in self.ids_ciudad:
+            self.c_destino.set("")
+        self.actualizar(False)
+
+    def _destino(self) -> str:
+        return self.ids_ciudad.get(self.c_destino.get(), "")
+
+    def _click_ciudad(self, id_: str) -> None:
+        nombre = next((n for n, i in self.ids_ciudad.items() if i == id_), None)
+        if nombre:
+            self.c_destino.set(nombre)
+            self.actualizar(False)
+
+    def _quitar_destino(self) -> None:
+        self.c_destino.set("")
+        self.sel = None
+        self.actualizar(False)
+
+    def elegir(self, id_: str) -> None:
+        self.sel = None if self.sel == id_ else id_
+        self.actualizar(False)
+
+    def actualizar(self, ajustar: bool = True) -> None:
+        d, ahora = self.app.d, self.app.ahora
+        dest = self._destino()
+        self.reloj.config(text=seguimiento.formato_hora(ahora))
+        filas = []
+        for c in d.conductores:
+            if not c.activo:
+                continue
+            p = seguimiento.posicion(d, c)
+            e = seguimiento.calcular_eta(d, c, dest, ahora) if dest else None
+            filas.append((c, p, e))
+        if dest:
+            filas.sort(key=lambda f: (f[0].estado == "descanso", not (f[2] and f[2].ok), f[2].minutos if f[2] and f[2].ok else 10 ** 9))
+        for w in self.lista.winfo_children():
+            w.destroy()
+        if not filas:
+            etiqueta(self.lista, "No hay conductores activos. Agrégalos en Datos → Conductores.", 13, color=T.SUAVE, fondo=T.FONDO,
+                     wraplength=px(380), justify="left").pack(anchor="w")
+        primero = True
+        for c, p, e in filas:
+            es_cercano = bool(dest and e and e.ok and c.estado != "descanso" and primero)
+            if es_cercano:
+                primero = False
+            self._tarjeta_conductor(c, p, e, es_cercano)
+        # mapa
+        self.mapa.cond_sel = self.sel
+        self.mapa.origen = None
+        self.mapa.destino = dest or None
+        rutas = []
+        if dest:
+            objetivo = self.sel
+            if objetivo is None and filas and filas[0][2] and filas[0][2].ok and filas[0][0].estado != "descanso":
+                objetivo = filas[0][0].id
+            for c, p, e in filas:
+                if c.id == objetivo and e and e.ok and p.ok:
+                    ids = e.ruta
+                    pts = [(p.lat, p.lon)] + _pts(d, ids)
+                    rutas.append({"pts": pts, "ids": ids, "color": T.ACENTO, "ancho": 7, "sel": True})
+        self.mapa.rutas = rutas
+        self.mapa.redibujar()
+        if ajustar:
+            pts = []
+            for r in rutas:
+                pts += r["pts"]
+            if len({(round(a, 2), round(b, 2)) for a, b in pts}) > 1:
+                self.mapa.ver_puntos(pts, margen=0.6)
+            else:
+                self.mapa.ver_todo()
+
+    def _tarjeta_conductor(self, c: Conductor, p, e, cercano: bool) -> None:
+        sel = c.id == self.sel
+        t = tk.Frame(self.lista, bg=T.TARJETA, highlightthickness=2, highlightbackground=T.ACENTO if sel else (T.OK if cercano else T.LINEA),
+                     bd=0, cursor="hand2")
+        t.pack(fill="x", pady=(0, px(8)))
+        cuerpo = tk.Frame(t, bg=T.TARJETA)
+        cuerpo.pack(fill="x", padx=px(12), pady=px(10))
+        col = COLOR_ESTADO_COND.get(c.estado, "#8E8E93")
+        av = tk.Canvas(cuerpo, width=px(44), height=px(44), bg=T.TARJETA, highlightthickness=0)
+        av.pack(side="left", anchor="n")
+        av.create_oval(1, 1, px(43), px(43), fill=mezclar(col, "#FFFFFF", .82), outline="")
+        ini = "".join(x[0] for x in c.nombre.split()[:2]).upper()
+        av.create_text(px(22), px(22), text=ini, fill=col, font=F(15, True))
+        medio = tk.Frame(cuerpo, bg=T.TARJETA)
+        medio.pack(side="left", fill="x", expand=True, padx=(px(12), 0))
+        fila = tk.Frame(medio, bg=T.TARJETA)
+        fila.pack(fill="x")
+        etiqueta(fila, c.nombre, 14, True, anchor="w").pack(side="left")
+        veh = buscar_vehiculo(self.app.d, c.placa)
+        etiqueta(medio, f"{c.placa}" + (f" · {veh.marca} {veh.modelo}" if veh else ""), 12, color=T.SUAVE, anchor="w").pack(fill="x")
+        etiqueta(medio, p.texto if p.ok else "Sin ubicación", 12, anchor="w", justify="left").pack(fill="x", pady=(2, 0))
+        chips = tk.Frame(medio, bg=T.TARJETA)
+        chips.pack(fill="x", pady=(6, 0))
+        Etiqueta(chips, TEXTO_ESTADO_COND.get(c.estado, c.estado), col).pack(side="left", padx=(0, 6))
+        if cercano:
+            Etiqueta(chips, "Más cercano", T.OK).pack(side="left", padx=(0, 6))
+        if e is not None:
+            if e.ok:
+                der = tk.Frame(cuerpo, bg=T.TARJETA)
+                der.pack(side="right", anchor="n")
+                etiqueta(der, horas(e.minutos), 14, True, anchor="e").pack(anchor="e")
+                etiqueta(der, "llega " + seguimiento.formato_hora(e.llegada), 11, color=T.SUAVE, anchor="e").pack(anchor="e")
+                etiqueta(der, f"{e.km:.0f} km", 11, color=T.SUAVE, anchor="e").pack(anchor="e")
+            else:
+                etiqueta(medio, e.error, 11, color=T.PELIGRO, anchor="w", justify="left", wraplength=px(240)).pack(fill="x")
+        self._enlazar(t, c.id)
+
+    def _enlazar(self, w, id_: str) -> None:
+        w.bind("<Button-1>", lambda _e, i=id_: self.elegir(i))
+        for h in w.winfo_children():
+            self._enlazar(h, id_)
+
+    # ---- simulación
+    def avanzar(self) -> None:
+        minutos = int(self.paso.get())
+        llegadas = seguimiento.avanzar(self.app.d, minutos)
+        self.app.ahora += timedelta(minutes=minutos)
+        self.app.modificado = True
+        for l in llegadas:
+            self.eventos.insert(0, f"{_hora(self.app.ahora)} · {l}")
+        self.eventos = self.eventos[:4]
+        for w in self.registro.winfo_children():
+            w.destroy()
+        for x in self.eventos:
+            etiqueta(self.registro, "✓ " + x, 12, color=T.OK, anchor="w", justify="left", wraplength=px(340)).pack(fill="x", pady=(px(6), 0))
+        if llegadas:
+            self.app.mensaje("  ·  ".join(llegadas))
+        self.app.refrescar_todo()
+
+    def alternar(self) -> None:
+        self.corriendo = not self.corriendo
+        self.b_play.poner("⏸  Pausar" if self.corriendo else "▶  En vivo")
+        if self.corriendo:
+            self._paso_vivo()
+
+    def _paso_vivo(self) -> None:
+        if self.corriendo:
+            self.avanzar()
+            self._job = self.after(1500, self._paso_vivo)
+
+
+class PaginaMapa(tk.Frame):
+    """El mapa de Colombia a pantalla completa, con capas."""
+    nombre = "Mapa"
+
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
+        self.app = app
+        self.mapa = MapaCanvas(self, app)
+        self.mapa.pack(fill="both", expand=True)
+        self.mapa.al_click_ciudad = self._ciudad
+        self.mapa.al_click_conductor = self._conductor
+        panel = tk.Frame(self, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1)
+        panel.place(x=px(20), y=px(20))
+        etiqueta(panel, "Capas", 13, True).pack(anchor="w", padx=px(14), pady=(px(10), px(4)))
+        self.vars = {}
+        for clave, texto in (("red", "Red de carreteras"), ("ciudades", "Ciudades"), ("nombres", "Nombres"), ("conductores", "Conductores")):
+            v = tk.BooleanVar(value=True)
+            self.vars[clave] = v
+            tk.Checkbutton(panel, text=texto, variable=v, bg=T.TARJETA, activebackground=T.TARJETA, font=F(13), anchor="w",
+                           selectcolor=T.TARJETA, command=self._capas, highlightthickness=0, bd=0).pack(fill="x", padx=px(10), pady=px(1))
+        tk.Frame(panel, bg=T.TARJETA, height=px(6)).pack()
+        self.info = tk.Frame(self, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1)
+        self.leyenda = tk.Frame(self, bg=T.TARJETA, highlightbackground=T.LINEA, highlightthickness=1)
+        self.leyenda.place(x=px(20), rely=1.0, y=-px(20), anchor="sw")
+        for texto, col in (("En ruta", COLOR_ESTADO_COND["en_ruta"]), ("Disponible", COLOR_ESTADO_COND["disponible"]), ("Descansando", COLOR_ESTADO_COND["descanso"])):
+            f = tk.Frame(self.leyenda, bg=T.TARJETA)
+            f.pack(side="left", padx=px(10), pady=px(8))
+            c = tk.Canvas(f, width=px(14), height=px(14), bg=T.TARJETA, highlightthickness=0)
+            c.pack(side="left")
+            c.create_oval(1, 1, px(13), px(13), fill=col, outline="")
+            etiqueta(f, texto, 12, color=T.SUAVE).pack(side="left", padx=(px(5), 0))
+
+    def _capas(self) -> None:
+        self.mapa.capas = {k: v.get() for k, v in self.vars.items()}
+        self.mapa.redibujar()
+
+    def refrescar(self) -> None:
+        self.mapa.redibujar()
+
+    def _ciudad(self, id_: str) -> None:
+        d = self.app.d
+        c = next((c for c in d.ciudades if c.id == id_), None)
+        if not c:
+            return
+        for w in self.info.winfo_children():
+            w.destroy()
+        etiqueta(self.info, c.nombre, 16, True).pack(anchor="w", padx=px(16), pady=(px(12), 0))
+        etiqueta(self.info, f"{c.departamento} · {c.lat:.4f}, {c.lon:.4f}", 12, color=T.SUAVE).pack(anchor="w", padx=px(16))
+        tramos = [r for r in d.rutas if r.activo and id_ in (r.origen, r.destino)]
+        etiqueta(self.info, f"{len(tramos)} tramos conectados", 12, True).pack(anchor="w", padx=px(16), pady=(px(8), px(2)))
+        for r in tramos[:7]:
+            otro = r.destino if r.origen == id_ else r.origen
+            etiqueta(self.info, f"{_nombre_ciudad(d, otro)}  ·  {r.km:.0f} km  ·  {horas(r.minutos)}", 12, color=T.TEXTO).pack(anchor="w", padx=px(16))
+        tk.Frame(self.info, bg=T.TARJETA, height=px(12)).pack()
+        self.info.place(relx=1.0, x=-px(20), y=px(20), anchor="ne")
+        self.info.lift()
+
+    def _conductor(self, id_: str) -> None:
+        d = self.app.d
+        c = next((c for c in d.conductores if c.id == id_), None)
+        if not c:
+            return
+        p = seguimiento.posicion(d, c)
+        for w in self.info.winfo_children():
+            w.destroy()
+        etiqueta(self.info, c.nombre, 16, True).pack(anchor="w", padx=px(16), pady=(px(12), 0))
+        etiqueta(self.info, f"{c.placa} · {TEXTO_ESTADO_COND.get(c.estado, c.estado)}", 12, color=T.SUAVE).pack(anchor="w", padx=px(16))
+        etiqueta(self.info, p.texto, 13).pack(anchor="w", padx=px(16), pady=(px(6), px(12)))
+        self.info.place(relx=1.0, x=-px(20), y=px(20), anchor="ne")
+        self.info.lift()
+
+
+class PaginaDatos(tk.Frame):
+    """Altas, bajas, modificaciones y desactivación de todas las entidades (RF-02 a RF-07)."""
+    nombre = "Datos"
+
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
+        self.app = app
+        self.cuaderno = ttk.Notebook(self)
+        self.cuaderno.pack(fill="both", expand=True, padx=px(18), pady=px(14))
+        anterior, app.cuaderno = getattr(app, "cuaderno", None), self.cuaderno
+        self.pestanas = [c(app) for c in (PestanaCiudades, PestanaRutas, PestanaPeajes, PestanaCategorias, PestanaVehiculos,
+                                          PestanaConductores, PestanaGrupos, PestanaInvestigadores)]
+        app.cuaderno = anterior
+        for p in self.pestanas:
+            self.cuaderno.add(p, text=p.titulo)
+
+    def refrescar(self) -> None:
+        for p in self.pestanas:
+            p.refrescar()
+
+
+class PaginaEstadisticas(tk.Frame):
+    nombre = "Estadísticas"
+
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
+        self.app = app
+        anterior, app.cuaderno = getattr(app, "cuaderno", None), self
+        self.contenido = PestanaEstadisticas(app)
+        app.cuaderno = anterior
+        self.contenido.pack(fill="both", expand=True, padx=px(18), pady=px(14))
+
+    def refrescar(self) -> None:
+        self.contenido.refrescar()
+
+
+class PaginaArchivo(tk.Frame):
+    nombre = "Archivo"
+
+    def __init__(self, app: "App", padre) -> None:
+        super().__init__(padre, bg=T.FONDO)
+        self.app = app
+        marco = tk.Frame(self, bg=T.FONDO)
+        marco.pack(anchor="nw", padx=px(28), pady=px(24))
+        etiqueta(marco, "Archivo", 24, True, fondo=T.FONDO).pack(anchor="w")
+        self.carpeta = etiqueta(marco, "", 13, color=T.SUAVE, fondo=T.FONDO)
+        self.carpeta.pack(anchor="w", pady=(2, 16))
+        rejilla = tk.Frame(marco, bg=T.FONDO)
+        rejilla.pack(anchor="w")
+        acciones = (("Guardar los datos", "Escribe los ocho archivos CSV en la carpeta de datos.", app.guardar, True, "Guardar"),
+                    ("Cargar desde una carpeta", "Lee los CSV de otra carpeta y reemplaza lo que ves en pantalla.", app.cargar_desde_dialogo, False, "Elegir carpeta"),
+                    ("Iniciar el sistema vacío", "Descarta lo que hay en pantalla (los archivos no se borran).", app.iniciar_vacio, False, "Vaciar"),
+                    ("Exportar identificación", "Crea el archivo de texto con los datos de los investigadores.", app.exportar, False, "Exportar"))
+        for i, (titulo, sub, cmd, prim, boton) in enumerate(acciones):
+            t = tarjeta(rejilla)
+            t.grid(row=i // 2, column=i % 2, padx=px(8), pady=px(8), sticky="nsew")
+            etiqueta(t.cuerpo, titulo, 15, True, anchor="w").pack(fill="x")
+            etiqueta(t.cuerpo, sub, 12, color=T.SUAVE, anchor="w", justify="left", wraplength=px(300)).pack(fill="x", pady=(4, 12))
+            Boton(t.cuerpo, boton, cmd, primario=prim, ancho=140, alto=36).pack(anchor="w", side="bottom")
+        etiqueta(marco, "PERA · Programa Estadístico de Rutas de Automóviles · Universidad Popular del Cesar", 12, color=T.TENUE,
+                 fondo=T.FONDO).pack(anchor="w", pady=(24, 0))
 
     def refrescar(self) -> None:
         self.carpeta.config(text=f"Carpeta de datos: {self.app.carpeta}")
@@ -2500,44 +3847,157 @@ class PestanaPersistencia(ttk.Frame if tk else object):
 
 # ===================================================================== ventana principal
 
-class App(tk.Tk if tk else object):
+def _icono(c: "tk.Canvas", clave: str, x: float, y: float, col: str) -> None:
+    k = px(1)
+    w = px(2)
+    if clave == "viajar":
+        c.create_oval(x - 8 * k, y + 2 * k, x - 3 * k, y + 7 * k, outline=col, width=w)
+        c.create_oval(x + 3 * k, y - 7 * k, x + 8 * k, y - 2 * k, fill=col, outline=col, width=w)
+        c.create_line(x - 5 * k, y + 2 * k, x - 5 * k, y - 4 * k, x + 2 * k, y - 4 * k, fill=col, width=w, smooth=True)
+    elif clave == "conductores":
+        c.create_line(x - 8 * k, y + 2 * k, x - 6 * k, y - 4 * k, x + 6 * k, y - 4 * k, x + 8 * k, y + 2 * k, fill=col, width=w, joinstyle="round")
+        c.create_rectangle(x - 9 * k, y + 1 * k, x + 9 * k, y + 6 * k, outline=col, width=w)
+        c.create_oval(x - 6 * k, y + 5 * k, x - 3 * k, y + 8 * k, fill=col, outline=col)
+        c.create_oval(x + 3 * k, y + 5 * k, x + 6 * k, y + 8 * k, fill=col, outline=col)
+    elif clave == "mapa":
+        c.create_polygon(x - 9 * k, y - 6 * k, x - 3 * k, y - 8 * k, x + 3 * k, y - 6 * k, x + 9 * k, y - 8 * k, x + 9 * k, y + 6 * k,
+                         x + 3 * k, y + 8 * k, x - 3 * k, y + 6 * k, x - 9 * k, y + 8 * k, outline=col, fill="", width=w, joinstyle="round")
+        c.create_line(x - 3 * k, y - 8 * k, x - 3 * k, y + 6 * k, fill=col, width=px(1.4))
+        c.create_line(x + 3 * k, y - 6 * k, x + 3 * k, y + 8 * k, fill=col, width=px(1.4))
+    elif clave == "datos":
+        for dy in (-6, 0, 6):
+            c.create_oval(x - 8 * k, y + (dy - 2.5) * k, x + 8 * k, y + (dy + 2.5) * k, outline=col, width=px(1.6))
+    elif clave == "estadisticas":
+        for dx, h in ((-6, 6), (0, 11), (6, 8)):
+            c.create_rectangle(x + (dx - 2.2) * k, y + 8 * k - h * k, x + (dx + 2.2) * k, y + 8 * k, fill=col, outline=col)
+    elif clave == "archivo":
+        c.create_polygon(x - 6 * k, y - 8 * k, x + 2 * k, y - 8 * k, x + 7 * k, y - 3 * k, x + 7 * k, y + 8 * k, x - 6 * k, y + 8 * k,
+                         outline=col, fill="", width=w, joinstyle="round")
+        c.create_line(x - 3 * k, y + 1 * k, x + 4 * k, y + 1 * k, fill=col, width=px(1.6))
+        c.create_line(x - 3 * k, y + 4 * k, x + 4 * k, y + 4 * k, fill=col, width=px(1.6))
+
+
+class ItemNav(tk.Canvas):
+    def __init__(self, master, clave: str, texto: str, comando) -> None:
+        super().__init__(master, height=px(38), bg=T.LATERAL, highlightthickness=0, bd=0, cursor="hand2")
+        self.clave, self.texto, self.comando = clave, texto, comando
+        self.activo = self.hover = False
+        self.bind("<Configure>", lambda _e: self.dibujar())
+        self.bind("<Enter>", lambda _e: self._h(True))
+        self.bind("<Leave>", lambda _e: self._h(False))
+        self.bind("<Button-1>", lambda _e: self.comando())
+
+    def _h(self, v: bool) -> None:
+        self.hover = v
+        self.dibujar()
+
+    def poner_activo(self, v: bool) -> None:
+        self.activo = v
+        self.dibujar()
+
+    def dibujar(self) -> None:
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if self.activo:
+            rrect(self, 2, 1, w - 2, h - 1, px(9), fill=T.ACENTO, outline="")
+        elif self.hover:
+            rrect(self, 2, 1, w - 2, h - 1, px(9), fill="#DCDCE3", outline="")
+        col = "#FFFFFF" if self.activo else T.SUAVE
+        _icono(self, self.clave, px(24), h / 2, col)
+        self.create_text(px(46), h / 2, text=self.texto, anchor="w", fill="#FFFFFF" if self.activo else T.TEXTO, font=F(14, self.activo))
+
+
+class App(tk.Tk):
     def __init__(self, datos: Datos, carpeta: Path) -> None:
         super().__init__()
-        self.title("PERA - Programa Estadístico de Rutas de Automóviles - Universidad Popular del Cesar")
-        self.geometry("1180x740")
-        self.minsize(960, 600)
+        preparar_tema(self)
+        self.title("PERA — Programa Estadístico de Rutas de Automóviles")
+        self.geometry(f"{px(1360)}x{px(840)}")
+        self.minsize(px(1080), px(680))
         self.d = datos
         self.carpeta = Path(carpeta)
         self.fav = GasolineraFavorita()
         cargar_favorita(self.d, self.fav, self.carpeta)
         self.modificado = False
         self.ahora = datetime.now().replace(second=0, microsecond=0)
+        self.cuaderno = None
 
-        sup = ttk.Frame(self, padding=(10, 8, 10, 0))
-        sup.pack(fill="x")
-        ttk.Label(sup, text="Gasolinera favorita:").pack(side="left")
+        # barra lateral
+        self.lateral = tk.Frame(self, bg=T.LATERAL, width=px(224))
+        self.lateral.pack(side="left", fill="y")
+        self.lateral.pack_propagate(False)
+        tk.Frame(self, bg=T.LINEA, width=1).pack(side="left", fill="y")
+        logo = tk.Canvas(self.lateral, width=px(224), height=px(78), bg=T.LATERAL, highlightthickness=0)
+        logo.pack(fill="x")
+        rrect(logo, px(18), px(22), px(58), px(62), px(11), fill=T.ACENTO, outline="")
+        logo.create_oval(px(26), px(46), px(32), px(52), outline="#FFFFFF", width=px(2))
+        logo.create_oval(px(44), px(32), px(50), px(38), fill="#FFFFFF", outline="#FFFFFF")
+        logo.create_line(px(29), px(46), px(29), px(38), px(47), px(38), fill="#FFFFFF", width=px(2), smooth=True)
+        logo.create_text(px(68), px(34), text="PERA", anchor="w", fill=T.TEXTO, font=F(21, True))
+        logo.create_text(px(68), px(54), text="Rutas de Automóviles", anchor="w", fill=T.SUAVE, font=F(11))
+
+        # área de trabajo
+        derecha = tk.Frame(self, bg=T.FONDO)
+        derecha.pack(side="left", fill="both", expand=True)
+        self.barra = tk.Frame(derecha, bg=T.TARJETA, height=px(58))
+        self.barra.pack(fill="x")
+        self.barra.pack_propagate(False)
+        tk.Frame(derecha, bg=T.LINEA, height=1).pack(fill="x")
+        self.titulo = tk.Label(self.barra, text="", font=F(18, True), bg=T.TARJETA, fg=T.TEXTO)
+        self.titulo.pack(side="left", padx=px(22))
+        self.b_guardar = Boton(self.barra, "Guardar", self.guardar, alto=34, ancho=96, suave=True, fondo=T.TARJETA)
+        self.b_guardar.pack(side="right", padx=(px(8), px(20)))
+        pill = tk.Frame(self.barra, bg=T.TARJETA)
+        pill.pack(side="right")
+        tk.Label(pill, text="Gasolinera favorita", font=F(13), bg=T.TARJETA, fg=T.SUAVE).pack(side="left", padx=(0, px(8)))
         self.var_fav = tk.StringVar()
-        self.c_fav = ttk.Combobox(sup, textvariable=self.var_fav, state="readonly", width=16)
-        self.c_fav.pack(side="left", padx=6)
+        self.c_fav = ttk.Combobox(pill, textvariable=self.var_fav, state="readonly", width=13, font=F(13))
+        self.c_fav.pack(side="left")
         self.c_fav.bind("<<ComboboxSelected>>", lambda _e: self.elegir_favorita())
-        ttk.Label(sup, text="El combustible se calcula solo con el precio de esta gasolinera.", foreground="#666666").pack(side="left", padx=8)
+        self.contenedor = tk.Frame(derecha, bg=T.FONDO)
+        self.contenedor.pack(fill="both", expand=True)
+        self.toast = Toast(derecha)
 
-        self.cuaderno = ttk.Notebook(self)
-        self.cuaderno.pack(fill="both", expand=True, padx=10, pady=8)
-        clases = (PestanaCiudades, PestanaRutas, PestanaPeajes, PestanaCategorias, PestanaVehiculos, PestanaConductores,
-                  PestanaGrupos, PestanaInvestigadores, PestanaOptima, PestanaSeguimiento, PestanaEstadisticas, PestanaMapa,
-                  PestanaPersistencia)
-        self.pestanas = [c(self) for c in clases]
-        for p in self.pestanas:
-            self.cuaderno.add(p, text=p.titulo)
-        self.barra = ttk.Label(self, text="Listo.", relief="sunken", anchor="w", padding=(8, 2))
-        self.barra.pack(fill="x", side="bottom")
+        # páginas y navegación
+        clases = [("viajar", PaginaViaje), ("conductores", PaginaConductores), ("mapa", PaginaMapa), None,
+                  ("datos", PaginaDatos), ("estadisticas", PaginaEstadisticas), ("archivo", PaginaArchivo)]
+        self.paginas: dict[str, tk.Frame] = {}
+        self.items: dict[str, ItemNav] = {}
+        etiq = lambda t: tk.Label(self.lateral, text=t, font=F(11, True), bg=T.LATERAL, fg=T.TENUE, anchor="w")
+        etiq("EXPLORAR").pack(fill="x", padx=px(20), pady=(px(6), px(4)))
+        for c in clases:
+            if c is None:
+                etiq("GESTIÓN").pack(fill="x", padx=px(20), pady=(px(18), px(4)))
+                continue
+            clave, clase = c
+            p = clase(self, self.contenedor)
+            p.place(relx=0, rely=0, relwidth=1, relheight=1)
+            self.paginas[clave] = p
+            item = ItemNav(self.lateral, clave, p.nombre, lambda k=clave: self.ir(k))
+            item.pack(fill="x", padx=px(10), pady=px(1))
+            self.items[clave] = item
+        tk.Label(self.lateral, text="Universidad Popular del Cesar\nEstructura de datos · Grafos", font=F(11), bg=T.LATERAL, fg=T.TENUE,
+                 justify="left").pack(side="bottom", anchor="w", padx=px(20), pady=px(16))
+
         self.protocol("WM_DELETE_WINDOW", self.cerrar)
+        self.bind_all("<Control-s>", lambda _e: self.guardar())
+        self.bind_all("<Command-s>", lambda _e: self.guardar())
         self.refrescar_todo()
+        self.ir("viajar")
 
-    # ---- mensajes (las pruebas reemplazan avisar y confirmar para no abrir ventanas)
+    def ir(self, clave: str) -> None:
+        self.actual = clave
+        for k, i in self.items.items():
+            i.poner_activo(k == clave)
+        p = self.paginas[clave]
+        p.lift()
+        self.titulo.config(text=p.nombre)
+        if hasattr(p, "mapa"):
+            p.mapa.after(30, p.mapa.redibujar)
+
+    # ---- avisos (las pruebas reemplazan avisar y confirmar para no abrir ventanas)
     def mensaje(self, texto: str) -> None:
-        self.barra.config(text=texto)
+        self.toast.mostrar(texto)
 
     def avisar(self, texto: str, error: bool = False) -> None:
         if error:
@@ -2548,12 +4008,20 @@ class App(tk.Tk if tk else object):
     def confirmar(self, texto: str) -> bool:
         return messagebox.askyesno("PERA", texto, parent=self)
 
+    def pedir_favorita(self) -> None:
+        self.toast.mostrar("Elige tu gasolinera favorita para calcular el combustible", T.AVISO)
+        self.c_fav.focus_set()
+        self.after(150, lambda: self.c_fav.event_generate("<Down>"))
+
     # ---- datos
     def refrescar_todo(self) -> None:
         marcas = [g.marca for g in self.d.gasolineras if g.activo]
         self.c_fav["values"] = marcas
         self.var_fav.set(self.fav.marca if self.fav.hay() and self.fav.marca in marcas else "")
-        for p in self.pestanas:
+        self.b_guardar.poner("● Guardar" if self.modificado else "Guardar")
+        self.b_guardar.primario = self.modificado
+        self.b_guardar._dibujar()
+        for p in getattr(self, "paginas", {}).values():
             p.refrescar()
 
     def cambio(self, texto: str) -> None:
@@ -2567,7 +4035,9 @@ class App(tk.Tk if tk else object):
                 guardar_favorita(self.fav, self.carpeta)
             except OSError as e:
                 self.avisar(f"No se pudo recordar la favorita: {e}", True)
-            self.mensaje(f"Gasolinera favorita: {self.fav.marca}. Todo el combustible se calcula con su precio.")
+            self.mensaje(f"Gasolinera favorita: {self.fav.marca}")
+            self.paginas["viajar"]._info_combustible()
+            self.focus_set()
 
     def guardar(self) -> bool:
         try:
@@ -2576,7 +4046,8 @@ class App(tk.Tk if tk else object):
             self.avisar(f"No se pudo guardar: {e}", True)
             return False
         self.modificado = False
-        self.mensaje(f"Datos guardados en {self.carpeta}")
+        self.refrescar_todo()
+        self.mensaje("Datos guardados")
         return True
 
     def cargar_desde(self, carpeta: Path) -> bool:
@@ -2591,7 +4062,7 @@ class App(tk.Tk if tk else object):
         cargar_favorita(self.d, self.fav, self.carpeta)
         self.modificado = False
         self.refrescar_todo()
-        self.mensaje(f"Datos cargados desde {self.carpeta}")
+        self.mensaje("Datos cargados")
         if avisos:
             self.avisar("Algunas filas se omitieron:\n" + "\n".join(avisos[:10]))
         return True
@@ -2607,7 +4078,7 @@ class App(tk.Tk if tk else object):
             self.fav = GasolineraFavorita()
             self.modificado = False
             self.refrescar_todo()
-            self.mensaje("Sistema vacío. Agrega datos en las pestañas de gestión.")
+            self.mensaje("Sistema vacío. Agrega datos en la sección Datos.")
 
     def exportar(self) -> None:
         ruta = self.carpeta / "identificacion_estudiantes.txt"
@@ -2615,13 +4086,7 @@ class App(tk.Tk if tk else object):
             exportar_identificacion(self.d, ruta)
         except OSError as e:
             return self.avisar(f"No se pudo exportar: {e}", True)
-        self.mensaje(f"Identificación guardada en {ruta}")
-
-    def abrir_mapa(self, analisis=None, destino: str | None = None) -> None:
-        try:
-            webbrowser.open(publicar_mapa(construir_mapa(self.d, analisis, self.ahora, destino)))
-        except RuntimeError as e:
-            self.avisar(str(e), True)
+        self.mensaje(f"Identificación guardada en {ruta.name}")
 
     def cerrar(self) -> None:
         if self.modificado:
@@ -2630,12 +4095,28 @@ class App(tk.Tk if tk else object):
                 return
         self.destroy()
 
+    def destroy(self) -> None:
+        for p in getattr(self, "paginas", {}).values():     # detener temporizadores antes de cerrar
+            for nombre in ("_job",):
+                if getattr(p, nombre, None):
+                    try:
+                        p.after_cancel(getattr(p, nombre))
+                    except tk.TclError:
+                        pass
+                    setattr(p, nombre, None)
+            if hasattr(p, "corriendo"):
+                p.corriendo = False
+            if hasattr(p, "viaje"):
+                p.viaje = None
+        super().destroy()
+
 
 # ===================================================================== arranque
 
 def elegir_modo() -> str | None:
-    """Ventana inicial: cargar los datos reales o empezar con el sistema vacío."""
+    """Pantalla de bienvenida: cargar los datos reales o empezar con el sistema vacío (RF-01)."""
     raiz = tk.Tk()
+    preparar_tema(raiz)
     raiz.title("PERA")
     raiz.resizable(False, False)
     resultado: dict[str, str | None] = {"modo": None}
@@ -2644,25 +4125,56 @@ def elegir_modo() -> str | None:
         resultado["modo"] = modo
         raiz.destroy()
 
-    marco = ttk.Frame(raiz, padding=24)
-    marco.pack()
-    ttk.Label(marco, text="PERA", font=("Segoe UI", 20, "bold")).pack()
-    ttk.Label(marco, text="Programa Estadístico de Rutas de Automóviles\nUniversidad Popular del Cesar", justify="center").pack(pady=(0, 14))
-    ttk.Label(marco, text="¿Cómo quieres empezar?").pack(pady=(0, 8))
-    ttk.Button(marco, text="Cargar los datos reales de Colombia", width=36, command=lambda: elegir("A")).pack(pady=3)
-    ttk.Button(marco, text="Iniciar el sistema vacío", width=36, command=lambda: elegir("B")).pack(pady=3)
-    ttk.Button(marco, text="Salir", width=36, command=raiz.destroy).pack(pady=(3, 0))
-    raiz.update_idletasks()
-    raiz.geometry(f"+{(raiz.winfo_screenwidth() - raiz.winfo_width()) // 2}+{(raiz.winfo_screenheight() - raiz.winfo_height()) // 3}")
+    W, H = px(820), px(500)
+    raiz.geometry(f"{W}x{H}+{(raiz.winfo_screenwidth() - W) // 2}+{max(20, (raiz.winfo_screenheight() - H) // 3)}")
+    izq = tk.Canvas(raiz, width=px(340), height=H, bg=MAPA_CLARO["mar"], highlightthickness=0)
+    izq.pack(side="left")
+    # Colombia dibujada con su contorno
+    x1, y1, x2, y2 = LIMITES[2], LIMITES[0], LIMITES[3], LIMITES[1]
+    esc = min(px(340) / (x2 - x1), H / (y2 - y1)) * 0.98
+    def a_pantalla(lat, lon):
+        return (lon - x1) * esc - px(0), (y2 - lat) * esc
+    for pts, relleno in [(v, MAPA_CLARO["otros"]) for v in VECINOS] + [(COLOMBIA, "#FFFFFF")]:
+        plano = []
+        for lat, lon in pts:
+            plano += list(a_pantalla(lat, lon))
+        izq.create_polygon(plano, fill=relleno, outline=MAPA_CLARO["borde"], width=px(1.5))
+    ruta = [a_pantalla(*p) for p in ((4.711, -74.07), (4.43, -75.2), (4.81, -75.69), (6.25, -75.57), (10.4, -75.5))]
+    izq.create_line(*[v for p in ruta for v in p], fill=T.ACENTO, width=px(5), capstyle="round", joinstyle="round", smooth=True)
+    for i, p in enumerate(ruta):
+        izq.create_oval(p[0] - px(6), p[1] - px(6), p[0] + px(6), p[1] + px(6), fill="#FFFFFF", outline=T.ACENTO if 0 < i < 4 else (T.OK if i == 0 else T.PELIGRO), width=px(3))
+    der = tk.Frame(raiz, bg=T.FONDO)
+    der.pack(side="left", fill="both", expand=True)
+    cuerpo = tk.Frame(der, bg=T.FONDO)
+    cuerpo.place(relx=.5, rely=.5, anchor="center")
+    logo = tk.Canvas(cuerpo, width=px(64), height=px(64), bg=T.FONDO, highlightthickness=0)
+    logo.pack(anchor="w")
+    rrect(logo, 2, 2, px(62), px(62), px(15), fill=T.ACENTO, outline="")
+    logo.create_oval(px(16), px(38), px(24), px(46), outline="#FFFFFF", width=px(3))
+    logo.create_oval(px(40), px(18), px(48), px(26), fill="#FFFFFF", outline="#FFFFFF")
+    logo.create_line(px(20), px(38), px(20), px(24), px(42), px(24), fill="#FFFFFF", width=px(3), smooth=True)
+    tk.Label(cuerpo, text="PERA", font=F(36, True), bg=T.FONDO, fg=T.TEXTO).pack(anchor="w", pady=(px(8), 0))
+    tk.Label(cuerpo, text="Programa Estadístico de Rutas de Automóviles", font=F(14), bg=T.FONDO, fg=T.SUAVE).pack(anchor="w")
+    tk.Label(cuerpo, text="Universidad Popular del Cesar", font=F(12), bg=T.FONDO, fg=T.TENUE).pack(anchor="w", pady=(0, px(26)))
+    tk.Label(cuerpo, text="¿Cómo quieres empezar?", font=F(15, True), bg=T.FONDO, fg=T.TEXTO).pack(anchor="w", pady=(0, px(10)))
+    Boton(cuerpo, "Cargar los datos reales de Colombia", lambda: elegir("A"), primario=True, ancho=380, alto=46, tam=14, fondo=T.FONDO).pack(pady=px(4))
+    Boton(cuerpo, "Iniciar el sistema vacío", lambda: elegir("B"), ancho=380, alto=46, tam=14, fondo=T.FONDO).pack(pady=px(4))
+    Boton(cuerpo, "Salir", raiz.destroy, ancho=380, alto=40, suave=True, fondo=T.FONDO).pack(pady=(px(14), 0))
     raiz.mainloop()
     return resultado["modo"]
 
 
 def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
-    """args: [A|B] [carpeta]. Sin A o B se muestra la ventana inicial."""
+    """args: [A|B] [carpeta]. Sin A o B se muestra la pantalla de bienvenida."""
     if tk is None:
         print("Esta instalación de Python no incluye Tkinter. Usa el menú de consola:  python MJ-MG-JA.py --consola")
         return 1
+    if sys.platform == "win32":      # letras nítidas en pantallas de alta resolución
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            pass
     modo = args[0].upper() if args and args[0].upper() in ("A", "B") else None
     carpeta = Path(args[1]) if len(args) > 1 else carpeta_por_defecto
     modo = modo or elegir_modo()
@@ -2679,7 +4191,7 @@ def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
             messagebox.showerror("PERA", f"{e}\n\nEjecuta el programa desde la carpeta que contiene data/.")
             return 1
     app = App(datos, carpeta)
-    app.mensaje("Datos reales cargados." if modo == "A" else "Sistema vacío: agrega datos en las pestañas de gestión.")
+    app.mensaje("Datos reales cargados" if modo == "A" else "Sistema vacío: agrega datos en la sección Datos")
     if avisos:
         app.avisar("Algunas filas se omitieron:\n" + "\n".join(avisos[:10]))
     app.mainloop()
