@@ -1,0 +1,17 @@
+PERA - Programa Estadistico de Rutas de Automoviles
+
+COMO ABRIRLO (doble clic)
+  Windows : PERA.exe            (no necesita instalar nada)
+  macOS   : PERA.app            (primera vez: clic derecho -> Abrir -> Abrir)
+  Con Python instalado: "Iniciar PERA.bat" (Windows) o "Iniciar PERA.command" (Mac)
+
+DONDE ESTAN LOS EJECUTABLES
+  En GitHub: pestana Actions -> ultima ejecucion "Construir ejecutables de PERA" -> Artifacts
+  (PERA-Windows y PERA-Mac), o en Releases si se publico una version (etiqueta v1.0, v1.1...).
+
+DATOS
+  El ejecutable guarda los datos en  <tu carpeta de usuario>/PERA/data  (se crea al abrirlo la primera vez).
+
+CONSTRUIR EL EJECUTABLE TU MISMO (en el sistema donde lo vayas a usar)
+  pip install pyinstaller pillow
+  python construir_exe.py        -> resultado en la carpeta dist/

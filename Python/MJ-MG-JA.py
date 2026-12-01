@@ -21,6 +21,7 @@ import http.server
 import math
 import os
 import re
+import shutil
 import socketserver
 import sys
 import tempfile
@@ -4201,7 +4202,19 @@ def abrir_interfaz(args: list[str], carpeta_por_defecto: Path) -> int:
 # ======================================================================
 # Módulo: main
 # ======================================================================
-CARPETA_DATA = Path(__file__).resolve().parent / "data"
+def _carpeta_datos() -> Path:
+    """Junto a este archivo. En el ejecutable (PyInstaller) los datos viajan dentro del programa y se copian
+    la primera vez a la carpeta PERA/data del usuario, para que los cambios se puedan guardar."""
+    if getattr(sys, "frozen", False):
+        destino = Path.home() / "PERA" / "data"
+        origen = Path(getattr(sys, "_MEIPASS", "")) / "data"
+        if not destino.exists() and origen.is_dir():
+            shutil.copytree(origen, destino)
+        return destino
+    return Path(__file__).resolve().parent / "data"
+
+
+CARPETA_DATA = _carpeta_datos()
 
 
 def preguntar_modo(args: list[str]) -> str:
@@ -4416,7 +4429,8 @@ def menu(d: Datos, carpeta: Path) -> None:
 
 
 def main(args: list[str]) -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stdout is not None:            # sin consola (ejecutable con ventana) no hay stdout
+        sys.stdout.reconfigure(encoding="utf-8")
     if "--consola" in args:
         return consola([a for a in args if a != "--consola"])
     return abrir_interfaz(args, CARPETA_DATA)

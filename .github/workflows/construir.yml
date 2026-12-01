@@ -1,0 +1,48 @@
+name: Construir ejecutables de PERA
+
+# Genera PERA.exe (Windows) y PERA.app (macOS) con PyInstaller.
+# Se ejecuta al subir cambios de Python/, al crear una etiqueta v* (publica una Release) o a mano (Actions -> Run workflow).
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["Python/**", ".github/workflows/construir.yml"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  construir:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            nombre: PERA-Windows
+            archivo: Python/dist/PERA.exe
+          - os: macos-latest
+            nombre: PERA-Mac
+            archivo: Python/dist/PERA-mac.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar PyInstaller
+        run: python -m pip install pyinstaller pillow
+      - name: Construir
+        working-directory: Python
+        run: python construir_exe.py
+      - name: Guardar el ejecutable
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nombre }}
+          path: ${{ matrix.archivo }}
+          if-no-files-found: error
+      - name: Publicar en la Release (solo con etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.archivo }}

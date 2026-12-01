@@ -10,3 +10,8 @@ mapa_pera.html
 
 # codigo modular de trabajo (no se entrega; queda solo en el equipo local)
 desarrollo/
+
+# ejecutables y archivos de construcción
+Python/dist/
+Python/build/
+*.spec
